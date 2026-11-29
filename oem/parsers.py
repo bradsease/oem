@@ -85,9 +85,12 @@ def parse_kvn_oem(
 
         elif section == Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
-                covdata = None
+                if covdata is not None:
+                    err(idx, "Incomplete covariance")
                 continue
             elif line == "META_START":
+                if covdata is not None:
+                    err(idx, "Incomplete covariance")
                 section = Section.META
                 segments.append({"header": {}, "data": [], "cov": []})
                 continue
@@ -167,6 +170,9 @@ def parse_kvn_oem(
                 segments[-1]["header"][match.group(1)] = match.group(2)
             else:
                 err(idx, "Invalid meta entry")
+
+    if covdata is not None:
+        err(idx, "Incomplete covariance at end of file")
 
     return header, segments
 

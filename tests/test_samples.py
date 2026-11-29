@@ -55,6 +55,74 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
+def _kvn_covariance_text(row_count, complete_first, ending):
+    source = (SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem").read_text()
+    preamble, covariance = source.split("COVARIANCE_START\n")
+    first, second = covariance.split("COVARIANCE_STOP")[0].strip().split("\n\n")
+    text = preamble + "COVARIANCE_START\n"
+    if complete_first:
+        text += first + "\n\n"
+    # Keep EPOCH and COV_REF_FRAME, then the requested triangular rows.
+    text += "\n".join(second.splitlines()[: 2 + row_count]) + "\n"
+    # Blank lines and comments must not discard a pending covariance.
+    text += "\nCOMMENT End of covariance data\n"
+    if ending == "metadata":
+        text += "META_START\n" + preamble.split("META_START\n")[1].replace(
+            "1996-12-", "1997-01-"
+        )
+    elif ending == "stop":
+        text += "COVARIANCE_STOP\n"
+    return text
+
+
+@pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
+@pytest.mark.parametrize("complete_first", (False, True))
+@pytest.mark.parametrize("row_count", range(6))
+def test_open_rejects_incomplete_kvn_covariance(
+    row_count, complete_first, ending, tmp_path
+):
+    source = tmp_path / "incomplete.oem"
+    text = _kvn_covariance_text(row_count, complete_first, ending)
+    source.write_text(text)
+    if ending == "metadata":
+        line_number = text[: text.rindex("META_START")].count("\n") + 1
+    else:
+        line_number = len(text.splitlines())
+
+    with pytest.raises(
+        ValueError, match=f"Error on line {line_number}: Incomplete covariance"
+    ):
+        OrbitEphemerisMessage.open(source)
+
+
+@pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
+@pytest.mark.parametrize("complete_first", (False, True))
+def test_open_preserves_complete_kvn_covariances(complete_first, ending, tmp_path):
+    source = tmp_path / "complete.oem"
+    source.write_text(_kvn_covariance_text(6, complete_first, ending))
+    expected = OrbitEphemerisMessage.open(
+        SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem"
+    ).covariances
+
+    actual = OrbitEphemerisMessage.open(source)
+
+    assert len(actual.segments) == (2 if ending == "metadata" else 1)
+    assert actual.covariances == (expected if complete_first else expected[1:])
+
+
+@pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
+def test_convert_rejects_incomplete_kvn_covariance(ending, tmp_path):
+    source = tmp_path / "incomplete.oem"
+    source.write_text(_kvn_covariance_text(5, True, ending))
+    output = tmp_path / "output.xml"
+    output.write_text("existing output")
+
+    with pytest.raises(ValueError, match="Incomplete covariance"):
+        OrbitEphemerisMessage.convert(source, output, "xml")
+
+    assert output.read_text() == "existing output"
+
+
 @pytest.mark.parametrize("number_format", ("scientific", "fixed_cm"))
 @pytest.mark.parametrize("file_path", _get_test_files(validity="valid"))
 def test_convert(file_path, number_format):
