@@ -14,6 +14,7 @@ from oem.parsers import COV_XML_KEYS
 from oem.tools import (
     _bulk_parse_epochs,
     epoch_span_contains,
+    format_float_scientific,
     require,
     time_range,
 )
@@ -166,12 +167,12 @@ class EphemerisSegment(object):
                 lines += f"EPOCH = {format_epoch(epoch)}\n"
                 if frame != self.metadata["REF_FRAME"]:
                     lines += f"COV_REF_FRAME = {frame}\n"
-                lines += f"{format_float(cov[0])}\n"
-                lines += " ".join(format_float(c) for c in cov[1:3]) + "\n"
-                lines += " ".join(format_float(c) for c in cov[3:6]) + "\n"
-                lines += " ".join(format_float(c) for c in cov[6:10]) + "\n"
-                lines += " ".join(format_float(c) for c in cov[10:15]) + "\n"
-                lines += " ".join(format_float(c) for c in cov[15:]) + "\n"
+                lines += f"{format_float_scientific(cov[0])}\n"
+                lines += " ".join(format_float_scientific(c) for c in cov[1:3]) + "\n"
+                lines += " ".join(format_float_scientific(c) for c in cov[3:6]) + "\n"
+                lines += " ".join(format_float_scientific(c) for c in cov[6:10]) + "\n"
+                lines += " ".join(format_float_scientific(c) for c in cov[10:15]) + "\n"
+                lines += " ".join(format_float_scientific(c) for c in cov[15:]) + "\n"
             lines += "COVARIANCE_STOP\n"
             lines += "\n"
 
@@ -202,7 +203,7 @@ class EphemerisSegment(object):
                 if frame != self.metadata["REF_FRAME"]:
                     SubElement(covdata, "COV_REF_FRAME").text = frame
                 for idx, key in enumerate(COV_XML_KEYS):
-                    SubElement(covdata, key).text = format_float(cov[idx])
+                    SubElement(covdata, key).text = format_float_scientific(cov[idx])
 
     def _init_interpolator(self) -> None:
         if "INTERPOLATION" in self.metadata:

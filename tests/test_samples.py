@@ -6,10 +6,12 @@ import tempfile
 from pathlib import Path
 from xml.etree import ElementTree
 
+import numpy as np
 import pytest
+from astropy.time import Time
 
 from oem import OrbitEphemerisMessage
-from oem.components import HeaderSection
+from oem.components import Covariance, HeaderSection, State
 from oem.tools import is_kvn
 
 SAMPLE_DIR = Path(__file__).parent / "samples"
@@ -164,6 +166,55 @@ def test_save_as(file_format, tmp_path):
     output_path = tmp_path / f"output.{file_format}"
     oem.save_as(output_path, file_format=file_format)
     assert OrbitEphemerisMessage.open(output_path) == oem
+
+
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+@pytest.mark.parametrize("number_format", ("scientific", "fixed_cm"))
+def test_save_as_preserves_covariance_precision(file_format, number_format, tmp_path):
+    epochs = Time(["2024-01-01T00:00:00", "2024-01-01T00:01:00"], scale="utc")
+    states = [
+        State(
+            epoch,
+            "EME2000",
+            "EARTH",
+            [7000.123456789, 0, 0],
+            [0, 7.5123456789, 0],
+            [-0.008123456789, 0, 0],
+        )
+        for epoch in epochs
+    ]
+    matrix = np.diag([1e-4, 4e-4, 9e-4, 1e-8, 4e-8, 9e-8])
+    matrix[0, 3] = matrix[3, 0] = 8e-7
+    covariances = [
+        Covariance(epoch, frame, matrix)
+        for epoch, frame in zip(epochs, ("EME2000", "RTN"))
+    ]
+    oem = OrbitEphemerisMessage.from_states(
+        states,
+        covariances=covariances,
+        object_name="TEST",
+        object_id="2024-001A",
+        originator="TEST",
+    )
+    output_path = tmp_path / f"covariance.{file_format}"
+    np.linalg.cholesky(matrix)
+
+    oem.save_as(output_path, file_format=file_format, number_format=number_format)
+    written = OrbitEphemerisMessage.open(output_path)
+
+    assert len(written.covariances) == len(covariances)
+    for actual, expected in zip(written.covariances, covariances):
+        assert actual.epoch == expected.epoch
+        assert actual.frame == expected.frame
+        np.testing.assert_allclose(actual.matrix, matrix, rtol=1e-14, atol=0)
+        np.linalg.cholesky(actual.matrix)
+
+    state_format = ".6f" if number_format == "fixed_cm" else ".14e"
+    for actual, expected in zip(written.states, states):
+        np.testing.assert_array_equal(
+            actual.vector,
+            [float(format(value, state_format)) for value in expected.vector],
+        )
 
 
 @pytest.mark.parametrize(
