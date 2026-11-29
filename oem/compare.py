@@ -225,6 +225,9 @@ class StateCompare(object):
     Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
 
+    RIC velocity uses the origin acceleration to account for orbital-plane
+    rotation. If acceleration is absent, the orbital plane is assumed fixed.
+
     Attributes:
         epoch (Time): Epoch of the state compare.
         range (float): Absolute distance between the two states.
@@ -335,8 +338,15 @@ class StateCompare(object):
 
     @property
     def velocity_ric(self) -> np.ndarray:
-        w = self._to_ric(
-            np.cross(self._origin.position, self._origin.velocity)
-            / np.linalg.norm(self._origin.position) ** 2
-        )
+        position = self._origin.position
+        angular_momentum = np.cross(position, self._origin.velocity)
+        omega = angular_momentum / np.linalg.norm(position) ** 2
+        if self._origin.acceleration is not None:
+            # Normal acceleration also rotates the RIC frame about its radial axis.
+            omega += (
+                position
+                * np.dot(self._origin.acceleration, angular_momentum)
+                / np.dot(angular_momentum, angular_momentum)
+            )
+        w = self._to_ric(omega)
         return self._to_ric(self.velocity) - np.cross(w, self.position_ric)

@@ -23,3 +23,17 @@ identical positions, where the radial direction is undefined.
 for diff_state in diff.steps(60):
     print(diff_state.epoch, diff_state.range, diff_state.range_rate)
 ```
+
+Relative position and velocity are also available in the origin state's
+radial, in-track, cross-track (RIC) frame:
+
+```python
+for diff_state in diff.steps(60):
+    print(diff_state.epoch, diff_state.position_ric, diff_state.velocity_ric)
+```
+
+`velocity_ric` includes rotation of the RIC frame. When the origin state has
+acceleration, this includes changes in the orbital plane caused by normal
+acceleration. When origin acceleration is absent, the calculation assumes a
+fixed orbital plane. Target acceleration is not required. RIC comparisons
+require an inertial input frame.
