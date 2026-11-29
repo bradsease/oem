@@ -5,6 +5,9 @@ library's public OEM workflows. The real-world fixtures under
 `tests/samples/real` are used to cover LEO, MEO, and GEO inputs without adding
 synthetic performance-only data.
 
+The covariance parsing benchmark uses `tests/samples/v2_0/valid/sample02.oem`
+to measure loading with two complete covariance matrices.
+
 The covariance serialization benchmark also uses the existing
 `tests/samples/v2_0/valid/sample02.oem` fixture. It measures both `scientific` and
 `fixed_cm` output in KVN and XML formats.

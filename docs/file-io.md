@@ -10,6 +10,11 @@ from oem import OrbitEphemerisMessage
 ephemeris = OrbitEphemerisMessage.open("input_file.oem")
 ```
 
+Each KVN covariance matrix must contain all six triangular rows. If a matrix is
+incomplete at `COVARIANCE_STOP`, `META_START`, or the end of the file, `.open()`
+and `.convert()` raise `ValueError` with a line number. The parser does not
+discard the incomplete matrix and return the remaining data.
+
 The `OrbitEphemerisMessage` facilitates writing of OEMs. To save an already-open OEM, use `.save_as` and optionally specify the internal data format. The default internal data format is `kvn`.
 
 ```python
