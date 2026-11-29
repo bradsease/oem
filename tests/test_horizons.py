@@ -92,6 +92,32 @@ def test_horizons_to_oem(monkeypatch, center, requested_center):
     )
 
 
+def test_horizons_utc_vectors_on_a_leap_second_day(monkeypatch):
+    result = """
+Target body name: Moon (301)                      {source: DE441}
+Center body name: Earth (399)                     {source: DE441}
+Center-site name: BODY CENTER
+$$SOE
+2457754.000000000, A.D. 2016-Dec-31 12:00:00.0000, 226737, -300810, -111858, 0.79, 0.58, 0.16,
+2457754.041666667, A.D. 2016-Dec-31 13:00:00.0000, 229596, -298683, -111249, 0.79, 0.59, 0.17,
+$$EOE
+"""
+    monkeypatch.setattr(
+        "oem.horizons.urlopen",
+        lambda *args, **kwargs: Response({"result": result}),
+    )
+    start = Time("2016-12-31T12:00:00", scale="utc")
+    stop = Time("2016-12-31T13:00:00", scale="utc")
+
+    oem = horizons_to_oem("301", "399", start, stop)
+
+    assert [
+        (state.epoch - epoch).sec for state, epoch in zip(oem.states, (start, stop))
+    ] == (pytest.approx([0, 0], abs=1e-9))
+    assert start in oem
+    assert oem.states[0].position.tolist() == [226737, -300810, -111858]
+
+
 @pytest.mark.parametrize(
     "center",
     [
