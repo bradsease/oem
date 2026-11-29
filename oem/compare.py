@@ -16,7 +16,16 @@ if TYPE_CHECKING:
 
 REFERENCE_FRAMES = {
     "inertial": ["EME2000", "GCRF", "ICRF", "MCI", "TEME", "TOD"],
-    "rotating": ["GRC", "ITRF2000", "ITRF-93", "ITRF-97", "TDR"],
+    "rotating": [
+        "GRC",
+        "ITRF2000",
+        "ITRF-93",
+        "ITRF-97",
+        "ITRF1997",
+        "ITRF2014",
+        "ITRF2020",
+        "TDR",
+    ],
 }
 
 
