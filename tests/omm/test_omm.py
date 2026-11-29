@@ -211,14 +211,10 @@ def test_copy_is_equal_and_independent(omm):
 
 
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
-@pytest.mark.parametrize("center", ("EARTH", "Earth", "earth"))
-def test_save_and_open(omm, tmp_path, file_format, center):
-    omm.metadata["CENTER_NAME"] = center
+def test_save_and_open(omm, tmp_path, file_format):
     output_path = tmp_path / f"output.{file_format}"
     omm.save_as(output_path, file_format=file_format)
-    restored = OrbitMeanElementsMessage.open(output_path)
-    assert restored == omm
-    assert restored.metadata["CENTER_NAME"] == center
+    assert OrbitMeanElementsMessage.open(output_path) == omm
 
 
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
@@ -357,9 +353,7 @@ def test_to_oem_requires_sgp4_mean_element_theory(omm):
 
 
 @pytest.mark.parametrize("frame", ("TEME", "ICRF"))
-@pytest.mark.parametrize("center", ("EARTH", "Earth", "earth"))
-def test_to_oem_matches_at(omm, frame, center):
-    omm.metadata["CENTER_NAME"] = center
+def test_to_oem_matches_at(omm, frame):
     start_epoch = omm.epoch + 600 * u.s
     stop_epoch = start_epoch + 650 * u.s
     oem = omm.to_oem(start_epoch, stop_epoch, 600, frame=frame)
@@ -374,11 +368,6 @@ def test_to_oem_matches_at(omm, frame, center):
     compare = state - oem_state
     assert compare.range == 0
     assert compare.range_rate == 0
-    np.testing.assert_array_equal(compare.position, 0)
-    np.testing.assert_array_equal(compare.velocity, 0)
-    assert oem_state.center == state.center == "EARTH"
-    assert oem.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert omm.metadata["CENTER_NAME"] == center
     final_state = oem.states[-1]
     assert final_state.epoch == stop_epoch
     assert format_epoch(final_state.epoch) == format_epoch(

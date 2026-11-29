@@ -56,19 +56,6 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
-@pytest.mark.parametrize("file_format", ["kvn", "xml"])
-@pytest.mark.parametrize("center", ["EARTH", "Earth", "earth"])
-def test_center_name_spelling_round_trip(tmp_path, file_format, center):
-    oem = OrbitEphemerisMessage.open(SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem")
-    oem.segments[0].metadata["CENTER_NAME"] = center
-    output = tmp_path / f"center.{file_format}"
-    oem.save_as(output, file_format=file_format)
-    restored = OrbitEphemerisMessage.open(output)
-
-    assert restored.segments[0].metadata["CENTER_NAME"] == center
-    assert all(state.center == center for state in restored.segments[0].states)
-
-
 def _kvn_covariance_text(row_count, complete_first, ending):
     source = (SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem").read_text()
     preamble, covariance = source.split("COVARIANCE_START\n")

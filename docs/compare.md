@@ -4,18 +4,6 @@
 
 OEM objects currently support basic comparison operations if certain conditions are met. To compare two ephemerides, they must have overlapping segments with identical reference frames and central bodies. Position and velocity comparisons are calculated in the segment reference frame and no corrections are applied for rotating reference frames. Reference frame conversions are not currently supported.
 
-Central-body names must match exactly, including case, for state, segment,
-and ephemeris subtraction. `EARTH` and `Earth` are not interchangeable in
-comparisons; no name normalization, aliases, or origin conversions are applied.
-
-TLE and OMM propagation/conversion emit `EARTH`, and body-centered Horizons
-output uses uppercase body names. This follows the uppercase naming convention
-in the [SANA Orbit Centers registry](https://sanaregistry.org/r/orbit_centers)
-referenced by CCSDS 502.0-B-3, Annex B2. Section 7.5.3 requires normative KVN
-text values to be entirely uppercase or entirely lowercase; section 4.2.4.6
-specifically requires `EARTH` for TLE-based OMMs. Reading and rewriting existing
-OEMs and OMMs does not normalize their metadata labels.
-
 To compare ephemerides, subtract two OEM objects. The resulting `StateCompare` object supports the `.segments` method and the `.steps` method of the regular OEM object.
 
 The following example calculates direct position and velocity differences in 60-second intervals.

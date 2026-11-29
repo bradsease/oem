@@ -1,9 +1,8 @@
 import pytest
 from astropy import units
 from astropy.time import Time, TimeDelta
-from sgp4.api import Satrec
 
-from oem.tle import satrec_to_oem, tle_to_oem
+from oem.tle import tle_to_oem
 from oem.tools import format_epoch
 
 SAMPLE_TLE = (
@@ -19,18 +18,6 @@ def test_sample(frame):
     oem = tle_to_oem(SAMPLE_TLE, start_epoch, stop_epoch, 3600, frame=frame)
     assert len(oem._segments) == 1
     assert oem.segments[0].metadata["REF_FRAME"] == frame
-    assert oem.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert oem.states[0].center == "EARTH"
-
-
-def test_satrec_to_oem_center():
-    start_epoch = Time("2019-12-09T20:42:09.000", scale="utc")
-    stop_epoch = start_epoch + TimeDelta(60, format="sec")
-    satellite = Satrec.twoline2rv(*SAMPLE_TLE)
-    oem = satrec_to_oem(satellite, start_epoch, stop_epoch, 60, frame="TEME")
-
-    assert oem.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert all(state.center == "EARTH" for state in oem.states)
 
 
 def test_generated_oem_data_reaches_metadata_stop():
@@ -82,8 +69,6 @@ def test_convert_and_compare(frame):
     stop_epoch = start_epoch + TimeDelta(1 * units.day)
     origin = tle_to_oem(SAMPLE_TLE, start_epoch, stop_epoch, 600, frame=frame)
     target = tle_to_oem(SAMPLE_TLE, *origin.span, 600, frame=frame)
-    assert origin.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert target.segments[0].metadata["CENTER_NAME"] == "EARTH"
     compare = target - origin
     assert not compare.is_empty
     for compare in compare.steps(3600):

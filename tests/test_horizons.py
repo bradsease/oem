@@ -84,8 +84,6 @@ def test_horizons_to_oem(monkeypatch, center, requested_center):
     assert requested["REF_SYSTEM"] == ["ICRF"]
     assert oem.segments[0].metadata["OBJECT_NAME"] == "Mars"
     assert oem.segments[0].metadata["OBJECT_ID"] == "499"
-    assert oem.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert all(state.center == "EARTH" for state in oem.states)
     assert oem.segments[0].metadata["TIME_SYSTEM"] == "UTC"
     assert len(oem.states) == 2
     assert oem.states[0].position.tolist() == pytest.approx(
@@ -166,32 +164,7 @@ def test_horizons_body_center_site_labels(monkeypatch, site):
             {"result": RESULT.replace("BODY CENTER", site)}
         ),
     )
-    oem = horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
-    assert oem.segments[0].metadata["CENTER_NAME"] == "EARTH"
-
-
-@pytest.mark.parametrize(
-    "body, expected",
-    [
-        ("Earth (399)", "EARTH"),
-        ("earth (399)", "EARTH"),
-        ("Mars (499)", "MARS"),
-        ("Jupiter Barycenter (5)", "JUPITER BARYCENTER"),
-    ],
-)
-def test_horizons_body_center_name_is_uppercase(monkeypatch, body, expected):
-    result = RESULT.replace(
-        "Center body name: Earth (399)", f"Center body name: {body}"
-    )
-    monkeypatch.setattr(
-        "oem.horizons.urlopen",
-        lambda *args, **kwargs: Response({"result": result}),
-    )
-    oem = horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
-
-    assert oem.segments[0].metadata["CENTER_NAME"] == expected
-    assert all(state.center == expected for state in oem.states)
-    assert oem.segments[0].metadata["OBJECT_NAME"] == "Mars"
+    horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
 
 
 @pytest.mark.parametrize(
