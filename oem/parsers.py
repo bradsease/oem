@@ -202,9 +202,19 @@ def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, An
         }
 
         keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
+        acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
+        acceleration_counts = {
+            sum(entry.find(key) is not None for key in acceleration_keys)
+            for entry in raw_data
+            if entry.tag == "stateVector"
+        }
+        if acceleration_counts not in ({0}, {3}):
+            raise ValueError(
+                "Malformed data section: incomplete or inconsistent acceleration vectors"
+            )
+        if acceleration_counts == {3}:
+            keys += acceleration_keys
         try:
-            if raw_data.find("stateVector").find("X_DDOT") is not None:
-                keys = keys + ("X_DDOT", "Y_DDOT", "Z_DDOT")
             segment["data"] = tuple(
                 (entry.find("EPOCH").text,)
                 + tuple(float(entry.find(key).text) for key in keys)

@@ -15,6 +15,7 @@ from oem.components import Covariance, HeaderSection, State
 from oem.tools import is_kvn
 
 SAMPLE_DIR = Path(__file__).parent / "samples"
+ACCELERATION_FIELDS = ("X_DDOT", "Y_DDOT", "Z_DDOT")
 
 pytestmark = pytest.mark.filterwarnings("ignore:Unsupported TIME_SYSTEM 'abcd'")
 
@@ -212,6 +213,89 @@ def test_open_namespace_qualified_xml(source, add_acceleration, tmp_path):
     assert actual == expected
     assert segment.has_accel is add_acceleration
     assert segment.has_covariance is bool(oem.covariances)
+
+
+def _xml_acceleration_message(tmp_path):
+    message = OrbitEphemerisMessage.from_states(
+        [
+            State(
+                Time(f"2024-01-01T00:00:{second:02d}", scale="utc"),
+                "EME2000",
+                "EARTH",
+                [7000, 7.5 * second, 0],
+                [0, 7.5, 0],
+                [-0.008, 0.001 * second, 0.002],
+            )
+            for second in (0, 10, 20)
+        ],
+        object_name="TEST",
+        object_id="2024-001A",
+        originator="TEST",
+    )
+    source = tmp_path / "acceleration.xml"
+    message.save_as(source, file_format="xml")
+    return source, message
+
+
+@pytest.mark.parametrize("state_index", range(3))
+@pytest.mark.parametrize(
+    "fields",
+    (
+        (),
+        ("X_DDOT",),
+        ("Y_DDOT",),
+        ("Z_DDOT",),
+        ("X_DDOT", "Y_DDOT"),
+        ("X_DDOT", "Z_DDOT"),
+        ("Y_DDOT", "Z_DDOT"),
+        ACCELERATION_FIELDS,
+    ),
+)
+def test_xml_rejects_mixed_or_incomplete_acceleration(fields, state_index, tmp_path):
+    source, _ = _xml_acceleration_message(tmp_path)
+    tree = ElementTree.parse(source)
+    other_fields = () if fields == ACCELERATION_FIELDS else ACCELERATION_FIELDS
+    for index, entry in enumerate(tree.iter("stateVector")):
+        retained = fields if index == state_index else other_fields
+        for field in ACCELERATION_FIELDS:
+            if field not in retained:
+                entry.remove(entry.find(field))
+    tree.write(source, encoding="UTF-8", xml_declaration=True)
+    output = tmp_path / "converted.oem"
+    output.write_text("existing output")
+
+    with pytest.raises(ValueError, match="incomplete or inconsistent acceleration"):
+        OrbitEphemerisMessage.open(source)
+    with pytest.raises(ValueError, match="incomplete or inconsistent acceleration"):
+        OrbitEphemerisMessage.convert(source, output, "kvn")
+
+    assert output.read_text() == "existing output"
+
+
+@pytest.mark.parametrize("has_acceleration", (False, True))
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_xml_preserves_uniform_acceleration(has_acceleration, file_format, tmp_path):
+    source, expected = _xml_acceleration_message(tmp_path)
+    if not has_acceleration:
+        tree = ElementTree.parse(source)
+        for entry in tree.iter("stateVector"):
+            for field in ACCELERATION_FIELDS:
+                entry.remove(entry.find(field))
+        tree.write(source, encoding="UTF-8", xml_declaration=True)
+
+    loaded = OrbitEphemerisMessage.open(source)
+    output = tmp_path / f"converted.{file_format}"
+    loaded.save_as(output, file_format=file_format)
+    converted = OrbitEphemerisMessage.open(output)
+
+    assert loaded == converted
+    assert len(converted.states) == len(expected.states)
+    for actual, original in zip(converted.states, expected.states):
+        np.testing.assert_array_equal(actual.position, original.position)
+        np.testing.assert_array_equal(actual.velocity, original.velocity)
+        assert actual.has_accel is has_acceleration
+        if has_acceleration:
+            np.testing.assert_array_equal(actual.acceleration, original.acceleration)
 
 
 def test_open_declaration_free_compressed_xml(tmp_path):

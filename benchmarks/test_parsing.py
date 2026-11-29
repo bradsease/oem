@@ -1,4 +1,7 @@
 from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
 
 from oem import OrbitEphemerisMessage
 
@@ -18,4 +21,19 @@ def test_open_kvn_with_covariance(benchmark):
         / "valid"
         / "sample02.oem"
     )
+    benchmark(OrbitEphemerisMessage.open, source)
+
+
+@pytest.mark.parametrize("has_acceleration", (False, True))
+def test_open_xml(benchmark, real_oem, has_acceleration, tmp_path):
+    """Measure XML loading with and without complete acceleration vectors."""
+    source = tmp_path / "ephemeris.xml"
+    real_oem.save_as(source, file_format="xml")
+    if has_acceleration:
+        tree = ElementTree.parse(source)
+        for entry in tree.iter("stateVector"):
+            for field in ("X_DDOT", "Y_DDOT", "Z_DDOT"):
+                ElementTree.SubElement(entry, field).text = "0.001"
+        tree.write(source, encoding="UTF-8", xml_declaration=True)
+
     benchmark(OrbitEphemerisMessage.open, source)
