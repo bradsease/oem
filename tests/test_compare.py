@@ -24,16 +24,15 @@ def test_state_self_difference():
     "origin_center, target_center",
     [("EARTH", "Earth"), ("Earth", "earth"), ("earth", "eArTh"), ("MARS", "Mars")],
 )
-def test_state_compare_center_case(origin_center, target_center):
+def test_state_compare_requires_exact_center_case(origin_center, target_center):
     origin = State(Time.now(), "ICRF", origin_center, [1, 0, 0], [0, 1, 0])
     target = origin.copy()
     target.center = target_center
 
-    for compare in (origin - target, target - origin):
-        assert compare.range == 0
-        assert compare.range_rate == 0
-        np.testing.assert_array_equal(compare.position, 0)
-        np.testing.assert_array_equal(compare.velocity, 0)
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = origin - target
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = target - origin
     assert origin.center == origin_center
     assert target.center == target_center
 
@@ -198,18 +197,19 @@ def test_segment_compare_mismatch(center):
 
 
 @pytest.mark.parametrize("center", ["Earth", "earth", "eArTh"])
-def test_ephemeris_compare_center_case(center):
+def test_ephemeris_compare_requires_exact_center_case(center):
     test_file_path = SAMPLE_DIR / "real" / "GEO_20s.oem"
     origin = OrbitEphemerisMessage.open(test_file_path)
     target = origin.copy()
     origin.segments[0].metadata["CENTER_NAME"] = "EARTH"
     target.segments[0].metadata["CENTER_NAME"] = center
 
-    for compare in (origin - target, target - origin):
-        assert not compare.is_empty
-        state_compare = compare(compare.segments[0].start_time)
-        assert state_compare.range == 0
-        assert state_compare.range_rate == 0
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = origin.segments[0] - target.segments[0]
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = origin - target
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = target - origin
     assert origin.segments[0].metadata["CENTER_NAME"] == "EARTH"
     assert target.segments[0].metadata["CENTER_NAME"] == center
 

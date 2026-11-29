@@ -77,14 +77,13 @@ def test_non_utc_epochs_generate_consistent_utc_oem():
 
 
 @pytest.mark.parametrize("frame", ("TEME", "ICRF"))
-@pytest.mark.parametrize("center", ("Earth", "EARTH"))
-def test_convert_and_compare(frame, center):
+def test_convert_and_compare(frame):
     start_epoch = Time("2019-12-09T20:42:09.000", scale="utc")
     stop_epoch = start_epoch + TimeDelta(1 * units.day)
     origin = tle_to_oem(SAMPLE_TLE, start_epoch, stop_epoch, 600, frame=frame)
     target = tle_to_oem(SAMPLE_TLE, *origin.span, 600, frame=frame)
     assert origin.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    target.segments[0].metadata["CENTER_NAME"] = center
+    assert target.segments[0].metadata["CENTER_NAME"] == "EARTH"
     compare = target - origin
     assert not compare.is_empty
     for compare in compare.steps(3600):

@@ -93,23 +93,6 @@ def test_horizons_to_oem(monkeypatch, center, requested_center):
     )
 
 
-def test_horizons_compare_with_mixed_case_center(monkeypatch):
-    monkeypatch.setattr(
-        "oem.horizons.urlopen",
-        lambda *args, **kwargs: Response({"result": RESULT}),
-    )
-    origin = horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
-    target = origin.copy()
-    target.segments[0].metadata["CENTER_NAME"] = "Earth"
-
-    assert (target.states[0] - origin.states[0]).range == 0
-    compare = target - origin
-    assert not compare.is_empty
-    assert compare(compare.segments[0].start_time).range == 0
-    assert origin.segments[0].metadata["CENTER_NAME"] == "EARTH"
-    assert target.segments[0].metadata["CENTER_NAME"] == "Earth"
-
-
 def test_horizons_utc_vectors_on_a_leap_second_day(monkeypatch):
     result = """
 Target body name: Moon (301)                      {source: DE441}

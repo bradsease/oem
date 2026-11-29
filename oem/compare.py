@@ -37,8 +37,6 @@ class EphemerisCompare(object):
     frame. Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
 
-    Central-body names are compared case-insensitively.
-
     Attributes:
         is_empty (bool): Flag indicating overlap between compared ephemerides.
             Set to True if there is no overlap.
@@ -138,7 +136,6 @@ class SegmentCompare(object):
 
     Input segments must have identical reference frames and central bodies.
     All comparisons are calculated in the input segment reference frame.
-    Central-body names are compared case-insensitively.
 
     Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
@@ -159,8 +156,7 @@ class SegmentCompare(object):
         """
         if (
             origin.metadata["REF_FRAME"] == target.metadata["REF_FRAME"]
-            and origin.metadata["CENTER_NAME"].casefold()
-            == target.metadata["CENTER_NAME"].casefold()
+            and origin.metadata["CENTER_NAME"] == target.metadata["CENTER_NAME"]
         ):
             self._span: Optional[Tuple[Time, Time]] = epoch_span_overlap(
                 origin.span, target.span
@@ -225,7 +221,6 @@ class StateCompare(object):
 
     Input states must have identical epochs, reference frames, and central
     bodies. All comparisons are calculated in the input state reference frame.
-    Central-body names are compared case-insensitively.
 
     Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
@@ -268,7 +263,7 @@ class StateCompare(object):
         if (
             origin.epoch == target.epoch
             and origin.frame == target.frame
-            and origin.center.casefold() == target.center.casefold()
+            and origin.center == target.center
         ):
             self._origin = origin
             self._target = target
