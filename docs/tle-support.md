@@ -4,6 +4,8 @@
 
 When `oem` is installed with the `tle` extra, it provides basic support for creating OEM files from TLEs. Internally, the TLE is propagated using the `sgp4` package.
 
+Both `tle_to_oem` and `satrec_to_oem` emit `CENTER_NAME = EARTH`.
+
 ```python
 from oem.tle import tle_to_oem
 from astropy.time import Time

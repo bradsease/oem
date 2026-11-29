@@ -81,6 +81,9 @@ class OrbitMeanElementsMessage(object):
         For better performance, convert to an OEM with :meth:`to_oem` before
         repeatedly sampling the same OMM.
 
+        The output central-body name is uppercase (``EARTH`` for SGP4).
+        The source OMM metadata is not modified.
+
         Args:
             epoch (Time): Propagation epoch.
             frame (str, optional): Desired output frame. Currently supported
@@ -95,7 +98,7 @@ class OrbitMeanElementsMessage(object):
         return State(
             epoch,
             frame,
-            self.metadata["CENTER_NAME"],
+            self.metadata["CENTER_NAME"].upper(),
             position[0],
             velocity[0],
             version=self.version,
@@ -106,7 +109,8 @@ class OrbitMeanElementsMessage(object):
     ) -> "OrbitEphemerisMessage":
         """Create an OEM by propagating this OMM with SGP4.
 
-        The output metadata preserves this OMM's central-body name.
+        The output central-body name is ``EARTH``. The source OMM metadata
+        is not modified.
 
         Args:
             start_epoch (Time): Output OEM start time.
@@ -130,7 +134,6 @@ class OrbitMeanElementsMessage(object):
             frame,
             self.metadata["OBJECT_NAME"],
             self.metadata["OBJECT_ID"],
-            center_name=self.metadata["CENTER_NAME"],
         )
 
     def _satrec(self) -> "Satrec":
