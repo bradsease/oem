@@ -8,6 +8,9 @@ synthetic performance-only data.
 The covariance parsing benchmark uses `tests/samples/v2_0/valid/sample02.oem`
 to measure loading with two complete covariance matrices.
 
+The XML parsing benchmark uses XML copies of the real-world fixtures, with
+and without acceleration vectors. These copies are made before measurement.
+
 The covariance serialization benchmark also uses the existing
 `tests/samples/v2_0/valid/sample02.oem` fixture. It measures both `scientific` and
 `fixed_cm` output in KVN and XML formats.
@@ -40,7 +43,7 @@ focus on a benchmark's relative change rather than its absolute timing.
 
 | Module | Operation measured | Included work |
 | --- | --- | --- |
-| `test_parsing.py` | `OrbitEphemerisMessage.open` | File I/O, KVN parsing, time conversion, validation, and object construction. |
+| `test_parsing.py` | `OrbitEphemerisMessage.open` | File I/O, KVN/XML parsing, time conversion, validation, and object construction. |
 | `test_sampling.py` | First, cached, and cross-window samples | Interpolator initialization, a cached local interpolation, and a full source-cadence scan that replaces local windows. |
 | `test_traversal.py` | Source-state and stepped traversal | `State` object materialization and interpolated iteration at a 10-minute cadence. |
 | `test_serialization.py` | `save_as` in KVN and XML | OEM formatting, serialization, and output write I/O. |
