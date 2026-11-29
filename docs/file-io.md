@@ -16,6 +16,12 @@ The `OrbitEphemerisMessage` facilitates writing of OEMs. To save an already-open
 ephemeris.save_as("output.oem", file_format="xml")
 ```
 
+The `number_format` option controls the state vector values, including optional
+acceleration. The default is `"scientific"`. Use `"fixed_cm"` for fixed-point state
+values with six decimal places. Covariance entries always use scientific notation
+with 14 digits after the decimal point in both KVN and XML files. This keeps small
+variance and covariance values from being rounded to zero by `"fixed_cm"`.
+
 To convert an ephemeris directly from one format to another, use the `.convert` class method. For example, to convert an XML-formatted OEM to KVN format:
 
 ```python

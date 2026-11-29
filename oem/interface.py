@@ -572,10 +572,12 @@ class OrbitEphemerisMessage(object):
                 'gzip', 'bz2', and 'lzma'. Default is None.
             epoch_format (str, optional): Format for epoch output. Options are
                 'iso'. Default is 'iso'.
-            number_format (str, optional): Format for number output. Options are
-                'scientific' and 'fixed_cm'. Fixed (cm) representation uses centimeter
-                precision.  Note that the fixed-point option will produce out-of-spec
-                values (more than 16 digits) beyond 1e12 km. Default is 'scientific'.
+            number_format (str, optional): Format for state vector output. Options
+                are 'scientific' and 'fixed_cm'. Fixed (cm) representation uses
+                centimeter precision. Covariance entries always use scientific
+                notation with 14 digits after the decimal point. Note that the
+                fixed-point option will produce out-of-spec values (more than 16
+                digits) beyond 1e12 km. Default is 'scientific'.
         """
         if epoch_format not in EPOCH_FORMATERS:
             raise ValueError(
