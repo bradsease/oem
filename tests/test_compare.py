@@ -68,6 +68,13 @@ def test_state_compare_noninertial():
         StateCompare(state, state).velocity
 
 
+@pytest.mark.parametrize("frame", ["ITRF1997", "ITRF2014", "ITRF2020"])
+def test_state_compare_noninertial_itrf_aliases(frame):
+    state = State(Time.now(), frame, "EARTH", [1, 0, 0], [0, 1, 0])
+    with pytest.raises(NotImplementedError):
+        StateCompare(state, state).velocity
+
+
 def test_state_compare_nonstandard():
     state = State(Time.now(), "ABCD", "EARTH", [1, 0, 0], [0, 1, 0])
     with pytest.warns(UserWarning):
