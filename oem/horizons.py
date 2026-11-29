@@ -20,6 +20,11 @@ TIME_SYSTEMS: Dict[str, Tuple[str, str, str]] = {
     "TT": ("TT", "tt", "TT"),
     "TDB": ("TDB", "tdb", "TDB"),
 }
+_UTC_LEAP_SECOND_ERA_JD = 2441317.5  # 1972-01-01
+_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+_CALENDAR_EPOCH = re.compile(
+    r"A\.D\.\s+(\d{4})-([A-Za-z]{3})-(\d{2})\s+(\d{2}:\d{2}:\d{2}(?:\.\d+)?)"
+)
 VectorData = Tuple[
     Tuple[Time, ...],
     Tuple[float, ...],
@@ -79,6 +84,21 @@ def _center_name(result: str) -> str:
     )
 
 
+def _vector_epoch(julian_date: str, calendar_date: str, time_scale: str) -> Time:
+    jd = float(julian_date)
+    if time_scale != "utc" or jd < _UTC_LEAP_SECOND_ERA_JD:
+        return Time(jd, format="jd", scale=time_scale)
+
+    # Horizons JDUT does not use Astropy's leap-second-day fractional convention.
+    # Parse the calendar time directly so noon stays noon even on a 86401-second day.
+    match = _CALENDAR_EPOCH.fullmatch(calendar_date.strip())
+    if match is None:
+        raise ValueError("Invalid Horizons UTC calendar epoch.")
+    year, month_name, day, clock = match.groups()
+    month = _MONTHS.index(month_name.title()) + 1
+    return Time(f"{year}-{month:02d}-{day}T{clock}", format="isot", scale="utc")
+
+
 def _parse_vectors(result: str, time_scale: str) -> VectorData:
     try:
         data = result.split("$$SOE", 1)[1].split("$$EOE", 1)[0]
@@ -93,7 +113,7 @@ def _parse_vectors(result: str, time_scale: str) -> VectorData:
                     raise ValueError
                 rows.append(
                     (
-                        Time(float(row[0]), format="jd", scale=time_scale),
+                        _vector_epoch(row[0], row[1], time_scale),
                         *map(float, row[2:8]),
                     )
                 )
