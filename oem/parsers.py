@@ -87,7 +87,6 @@ def parse_kvn_oem(
             if line == "COVARIANCE_STOP":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
-                covdata = None
                 continue
             elif line == "META_START":
                 if covdata is not None:
