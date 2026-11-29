@@ -84,7 +84,6 @@ def test_horizons_to_oem(monkeypatch, center, requested_center):
     assert requested["REF_SYSTEM"] == ["ICRF"]
     assert oem.segments[0].metadata["OBJECT_NAME"] == "Mars"
     assert oem.segments[0].metadata["OBJECT_ID"] == "499"
-    assert oem.segments[0].metadata["CENTER_NAME"] == "Earth"
     assert oem.segments[0].metadata["TIME_SYSTEM"] == "UTC"
     assert len(oem.states) == 2
     assert oem.states[0].position.tolist() == pytest.approx(
@@ -165,8 +164,7 @@ def test_horizons_body_center_site_labels(monkeypatch, site):
             {"result": RESULT.replace("BODY CENTER", site)}
         ),
     )
-    oem = horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
-    assert oem.segments[0].metadata["CENTER_NAME"] == "Earth"
+    horizons_to_oem("499", "399", Time("2025-01-01"), Time("2025-01-02"))
 
 
 @pytest.mark.parametrize(

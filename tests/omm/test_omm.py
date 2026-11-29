@@ -365,6 +365,9 @@ def test_to_oem_matches_at(omm, frame):
     assert oem_state.frame == state.frame
     np.testing.assert_allclose(oem_state.position, state.position)
     np.testing.assert_allclose(oem_state.velocity, state.velocity)
+    compare = state - oem_state
+    assert compare.range == 0
+    assert compare.range_rate == 0
     final_state = oem.states[-1]
     assert final_state.epoch == stop_epoch
     assert format_epoch(final_state.epoch) == format_epoch(

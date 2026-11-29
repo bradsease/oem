@@ -73,5 +73,9 @@ stop = start + 1 * u.day
 oem = omm.to_oem(start, stop, step=60, frame="ICRF")
 ```
 
+Both `at` and `to_oem` emit `EARTH` as the central-body name. The source OMM
+metadata is not modified; opening, saving, and converting between KVN and XML
+preserve its original `CENTER_NAME` spelling.
+
 Propagation currently requires an OMM using the `SGP4` or `SGP/SGP4` mean
 element theory.

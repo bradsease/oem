@@ -33,8 +33,10 @@ not as the Mauna Kea site.
 Topocentric sites such as `"568@399"` (Mauna Kea) are also accepted. The
 converter determines the actual origin from the returned `Center body name`
 and `Center-site name`, rather than the input syntax. Responses with
-`BODY CENTER` or `GEOCENTRIC` use the body name as the OEM `CENTER_NAME`.
-Other sites use this convention:
+`BODY CENTER` or `GEOCENTRIC` use the uppercase body name as the OEM
+`CENTER_NAME` (for example, `EARTH` or `JUPITER BARYCENTER`).
+Site-relative labels retain the response's body and site spelling and use
+this convention:
 
 ```text
 CENTER_NAME = Earth: Mauna Kea (cylindrical: 204.5278 deg, 6006.35451 km, 2151.0229 km)

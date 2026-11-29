@@ -39,7 +39,7 @@ def _build_metadata(
                 object_name if object_name is not None else str(satrec.satnum)
             ),
             "OBJECT_ID": object_id if object_id is not None else str(satrec.satnum),
-            "CENTER_NAME": "Earth",
+            "CENTER_NAME": "EARTH",
             "REF_FRAME": frame.upper(),
             "TIME_SYSTEM": "UTC",
             "START_TIME": start_epoch.isot,
@@ -124,6 +124,8 @@ def tle_to_oem(
 ) -> OrbitEphemerisMessage:
     """Create an OEM instance from a Two-Line Element set.
 
+    The output central-body name is ``EARTH``.
+
     Args:
         tle (list of str): List of two or three line element strings.
         start_epoch (Time): Output OEM start time.
@@ -152,6 +154,8 @@ def satrec_to_oem(
     frame: str = "ICRF",
 ) -> OrbitEphemerisMessage:
     """Create an OEM instance from an sgp4.api.Satrec instance.
+
+    The output central-body name is ``EARTH``.
 
     Args:
         satrec (Satrec): Satrec instance containing desired TLE.

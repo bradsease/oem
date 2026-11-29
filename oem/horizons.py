@@ -61,7 +61,7 @@ def _center_name(result: str) -> str:
 
     site_name = " ".join(site.group(1).split())
     if site_name.upper() in ("BODY CENTER", "GEOCENTRIC"):
-        return body_name
+        return body_name.upper()
 
     coordinates = re.search(
         r"^Center cylindric:[ \t]*([^{}\r\n]*)", result, re.MULTILINE
@@ -197,8 +197,9 @@ def horizons_to_oem(
     Returns:
         OrbitEphemerisMessage: An ICRF OEM 3.0 with position in kilometers and
         velocity in kilometers per second, using the selected time system.
-        Body-centered vectors use the body name as CENTER_NAME. Site-relative
-        vectors use ``body: site (cylindrical: longitude deg, radius km, height km)``
+        Body-centered vectors use the uppercase body name as CENTER_NAME.
+        Site-relative vectors use
+        ``body: site (cylindrical: longitude deg, radius km, height km)``
         from the response, with east longitude and body-fixed cylindrical
         coordinates. Vectors are not translated or rotated.
 
