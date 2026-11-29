@@ -73,5 +73,7 @@ stop = start + 1 * u.day
 oem = omm.to_oem(start, stop, step=60, frame="ICRF")
 ```
 
+Both `at` and `to_oem` preserve the OMM's `CENTER_NAME` spelling.
+
 Propagation currently requires an OMM using the `SGP4` or `SGP/SGP4` mean
 element theory.

@@ -20,6 +20,24 @@ def test_state_self_difference():
     assert all(compare.velocity_ric == 0)
 
 
+@pytest.mark.parametrize(
+    "origin_center, target_center",
+    [("EARTH", "Earth"), ("Earth", "earth"), ("earth", "eArTh"), ("MARS", "Mars")],
+)
+def test_state_compare_center_case(origin_center, target_center):
+    origin = State(Time.now(), "ICRF", origin_center, [1, 0, 0], [0, 1, 0])
+    target = origin.copy()
+    target.center = target_center
+
+    for compare in (origin - target, target - origin):
+        assert compare.range == 0
+        assert compare.range_rate == 0
+        np.testing.assert_array_equal(compare.position, 0)
+        np.testing.assert_array_equal(compare.velocity, 0)
+    assert origin.center == origin_center
+    assert target.center == target_center
+
+
 @pytest.mark.parametrize("normal_acceleration", [None, 0.0, 1e-5, 1e-3, -1e-3])
 @pytest.mark.parametrize("offset", np.eye(3))
 def test_velocity_ric_fixed_offset(normal_acceleration, offset):
@@ -124,6 +142,15 @@ def test_state_compare_frame_mismatch():
         StateCompare(origin, target2)
 
 
+@pytest.mark.parametrize("center", ["Mars", "Earth Barycenter", "Earth: Mauna Kea"])
+def test_state_compare_center_mismatch(center):
+    origin = State(Time.now(), "ICRF", "EARTH", [1, 0, 0], [0, 1, 0])
+    target = origin.copy()
+    target.center = center
+    with pytest.raises(ValueError, match="central body mismatch"):
+        _ = origin - target
+
+
 def test_state_compare_noninertial():
     state = State(Time.now(), "GRC", "EARTH", [1, 0, 0], [0, 1, 0])
     with pytest.raises(NotImplementedError):
@@ -159,14 +186,32 @@ def test_segment_self_compare():
         assert state_compare.range == 0 and state_compare.range_rate == 0
 
 
-def test_segment_compare_mismatch():
+@pytest.mark.parametrize("center", ["MARS", "Earth Barycenter", "Earth: Mauna Kea"])
+def test_segment_compare_mismatch(center):
     test_file_path = SAMPLE_DIR / "real" / "GEO_20s.oem"
     segment1 = OrbitEphemerisMessage.open(test_file_path).segments[0]
     segment2 = segment1.copy()
     _ = segment1 - segment2
-    segment2.metadata["CENTER_NAME"] = "MARS"
+    segment2.metadata["CENTER_NAME"] = center
     with pytest.raises(ValueError):
         _ = segment1 - segment2
+
+
+@pytest.mark.parametrize("center", ["Earth", "earth", "eArTh"])
+def test_ephemeris_compare_center_case(center):
+    test_file_path = SAMPLE_DIR / "real" / "GEO_20s.oem"
+    origin = OrbitEphemerisMessage.open(test_file_path)
+    target = origin.copy()
+    origin.segments[0].metadata["CENTER_NAME"] = "EARTH"
+    target.segments[0].metadata["CENTER_NAME"] = center
+
+    for compare in (origin - target, target - origin):
+        assert not compare.is_empty
+        state_compare = compare(compare.segments[0].start_time)
+        assert state_compare.range == 0
+        assert state_compare.range_rate == 0
+    assert origin.segments[0].metadata["CENTER_NAME"] == "EARTH"
+    assert target.segments[0].metadata["CENTER_NAME"] == center
 
 
 def test_ephemeris_self_compare():

@@ -4,6 +4,12 @@
 
 OEM objects currently support basic comparison operations if certain conditions are met. To compare two ephemerides, they must have overlapping segments with identical reference frames and central bodies. Position and velocity comparisons are calculated in the segment reference frame and no corrections are applied for rotating reference frames. Reference frame conversions are not currently supported.
 
+Central-body names are compared case-insensitively for state, segment, and
+ephemeris subtraction: `EARTH`, `Earth`, and `earth` identify the same center.
+The original state and metadata labels are preserved. Different bodies,
+barycenters, and site-relative origins remain incompatible; no name aliases
+or origin conversions are applied.
+
 To compare ephemerides, subtract two OEM objects. The resulting `StateCompare` object supports the `.segments` method and the `.steps` method of the regular OEM object.
 
 The following example calculates direct position and velocity differences in 60-second intervals.

@@ -353,7 +353,9 @@ def test_to_oem_requires_sgp4_mean_element_theory(omm):
 
 
 @pytest.mark.parametrize("frame", ("TEME", "ICRF"))
-def test_to_oem_matches_at(omm, frame):
+@pytest.mark.parametrize("center", ("EARTH", "Earth", "earth"))
+def test_to_oem_matches_at(omm, frame, center):
+    omm.metadata["CENTER_NAME"] = center
     start_epoch = omm.epoch + 600 * u.s
     stop_epoch = start_epoch + 650 * u.s
     oem = omm.to_oem(start_epoch, stop_epoch, 600, frame=frame)
@@ -365,6 +367,13 @@ def test_to_oem_matches_at(omm, frame):
     assert oem_state.frame == state.frame
     np.testing.assert_allclose(oem_state.position, state.position)
     np.testing.assert_allclose(oem_state.velocity, state.velocity)
+    compare = state - oem_state
+    assert compare.range == 0
+    assert compare.range_rate == 0
+    np.testing.assert_array_equal(compare.position, 0)
+    np.testing.assert_array_equal(compare.velocity, 0)
+    assert oem_state.center == state.center == center
+    assert oem.segments[0].metadata["CENTER_NAME"] == center
     final_state = oem.states[-1]
     assert final_state.epoch == stop_epoch
     assert format_epoch(final_state.epoch) == format_epoch(

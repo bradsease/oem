@@ -106,6 +106,8 @@ class OrbitMeanElementsMessage(object):
     ) -> "OrbitEphemerisMessage":
         """Create an OEM by propagating this OMM with SGP4.
 
+        The output metadata preserves this OMM's central-body name.
+
         Args:
             start_epoch (Time): Output OEM start time.
             stop_epoch (Time): Output OEM stop time.
@@ -128,6 +130,7 @@ class OrbitMeanElementsMessage(object):
             frame,
             self.metadata["OBJECT_NAME"],
             self.metadata["OBJECT_ID"],
+            center_name=self.metadata["CENTER_NAME"],
         )
 
     def _satrec(self) -> "Satrec":

@@ -32,6 +32,7 @@ def _build_metadata(
     frame: str,
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
+    center_name: str = "Earth",
 ) -> MetaDataSection:
     return MetaDataSection(
         {
@@ -39,7 +40,7 @@ def _build_metadata(
                 object_name if object_name is not None else str(satrec.satnum)
             ),
             "OBJECT_ID": object_id if object_id is not None else str(satrec.satnum),
-            "CENTER_NAME": "Earth",
+            "CENTER_NAME": center_name,
             "REF_FRAME": frame.upper(),
             "TIME_SYSTEM": "UTC",
             "START_TIME": start_epoch.isot,
@@ -56,13 +57,16 @@ def _build_segment(
     frame: str,
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
+    center_name: str = "Earth",
 ) -> EphemerisSegment:
     start_epoch = start_epoch.utc
     stop_epoch = stop_epoch.utc
     epoch_range = list(time_range(start_epoch, stop_epoch, step))
     position, velocity = _sample_tle_at_epoch_array(satrec, epoch_range, frame)
     return EphemerisSegment(
-        _build_metadata(satrec, start_epoch, stop_epoch, frame, object_name, object_id),
+        _build_metadata(
+            satrec, start_epoch, stop_epoch, frame, object_name, object_id, center_name
+        ),
         (epoch_range, *zip(*position), *zip(*velocity)),
     )
 
@@ -75,6 +79,7 @@ def _build_oem(
     frame: str,
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
+    center_name: str = "Earth",
 ) -> OrbitEphemerisMessage:
     return OrbitEphemerisMessage(
         _build_header(),
@@ -87,6 +92,7 @@ def _build_oem(
                 frame,
                 object_name,
                 object_id,
+                center_name,
             )
         ],
     )
