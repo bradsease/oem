@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from astropy.time import Time
+from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
 from oem.compare import StateCompare
@@ -18,6 +18,68 @@ def test_state_self_difference():
     assert all(compare.velocity == 0)
     assert all(compare.position_ric == 0)
     assert all(compare.velocity_ric == 0)
+
+
+@pytest.mark.parametrize("normal_acceleration", [None, 0.0, 1e-5, 1e-3, -1e-3])
+@pytest.mark.parametrize("offset", np.eye(3))
+def test_velocity_ric_fixed_offset(normal_acceleration, offset):
+    epoch = Time("2025-01-01T00:00:00", scale="utc")
+    acceleration = (
+        None if normal_acceleration is None else [-0.008, 0, normal_acceleration]
+    )
+    origin = State(epoch, "EME2000", "EARTH", [7000, 0, 0], [0, 7.5, 0], acceleration)
+    # At this epoch RIC axes coincide with the input axes. The target follows
+    # a fixed RIC offset, including rotation about the radial axis.
+    omega = np.array([(normal_acceleration or 0) / 7.5, 0, 7.5 / 7000])
+    target = State(
+        epoch,
+        "EME2000",
+        "EARTH",
+        origin.position + offset,
+        origin.velocity + np.cross(omega, offset),
+    )
+    comparison = target - origin
+
+    np.testing.assert_allclose(comparison.position_ric, offset, atol=1e-12)
+    np.testing.assert_allclose(comparison.velocity_ric, 0, atol=1e-12)
+
+
+@pytest.mark.parametrize("normal_acceleration", [0.0, 1e-5, 1e-3, -1e-3])
+def test_velocity_ric_matches_position_derivative(normal_acceleration):
+    epoch = Time("2025-01-01T00:00:00", scale="utc")
+    rotation = np.array([[0.36, -0.48, 0.8], [0.8, 0.6, 0], [-0.48, 0.64, 0.6]])
+    position = rotation @ np.array([7000, 0, 0])
+    velocity = rotation @ np.array([1, 7.5, 0])
+    acceleration = rotation @ np.array([-0.008, 0.002, normal_acceleration])
+    offset = np.array([1, 2, 3])
+    relative_velocity = np.array([0.001, -0.002, 0.003])
+
+    def comparison_at(seconds):
+        time = epoch + TimeDelta(seconds, format="sec")
+        origin = State(
+            time,
+            "EME2000",
+            "EARTH",
+            position + velocity * seconds + 0.5 * acceleration * seconds**2,
+            velocity + acceleration * seconds,
+            acceleration,
+        )
+        target = State(
+            time,
+            "EME2000",
+            "EARTH",
+            origin.position + offset + relative_velocity * seconds,
+            origin.velocity + relative_velocity,
+        )
+        return target - origin
+
+    dt = 0.01
+    numerical_velocity = (
+        comparison_at(dt).position_ric - comparison_at(-dt).position_ric
+    ) / (2 * dt)
+    np.testing.assert_allclose(
+        comparison_at(0).velocity_ric, numerical_velocity, rtol=0, atol=1e-10
+    )
 
 
 def test_state_compare_transverse_range_rate():

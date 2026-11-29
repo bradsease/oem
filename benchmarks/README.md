@@ -1,9 +1,11 @@
 # Benchmark Suite
 
 This directory contains repeatable `pytest-benchmark` measurements for the
-library's public OEM workflows. The real-world fixtures under
-`tests/samples/real` are used to cover LEO, MEO, and GEO inputs without adding
-synthetic performance-only data.
+library's public OEM workflows. Most benchmarks use the real-world fixtures
+under `tests/samples/real` to cover LEO, MEO, and GEO inputs.
+
+The RIC velocity benchmark uses synthetic state pairs to measure the paths with
+no origin acceleration, in-plane acceleration, and normal acceleration.
 
 The covariance parsing benchmark uses `tests/samples/v2_0/valid/sample02.oem`
 to measure loading with two complete covariance matrices.
