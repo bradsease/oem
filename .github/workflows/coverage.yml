@@ -26,7 +26,8 @@ jobs:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
       run: |
-        pip install -e ".[test,coverage,tle]"
+        # Use an available lxml wheel instead of building a newer source release.
+        pip install --only-binary=lxml -e ".[test,coverage,tle]"
     - name: Test with pytest
       run: |
         pytest -v --junitxml=report.xml --cov=oem --cov-report term tests/
