@@ -28,9 +28,13 @@ To convert an ephemeris directly from one format to another, use the `.convert` 
 OrbitEphemerisMessage.convert("input_file.oem", "output_file.oem", "kvn")
 ```
 
-Ephemeris files compressed with gzip, bz2, and lzma are also natively supported for reading and writing. Compressed output is not currently supported by the `convert` method.
+Ephemeris files compressed with gzip, bz2, and lzma are also natively supported for reading and writing. To write compressed output, pass the `compression` option to `.save_as` or `.convert`; `convert` forwards this option to the save operation.
 
 ```python
 ephemeris = OrbitEphemerisMessage.open("input_file.oem.gz")
-ephemeris.save("new_file.oem.bz2", compression="bz2")
+ephemeris.save_as("new_file.oem.bz2", compression="bz2")
+
+OrbitEphemerisMessage.convert(
+    "input_file.oem", "output.xml.gz", "xml", compression="gzip"
+)
 ```
