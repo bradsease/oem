@@ -218,6 +218,35 @@ def test_save_and_open(omm, tmp_path, file_format):
 
 
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
+@pytest.mark.parametrize("suffix", ("START", "STOP"))
+@pytest.mark.parametrize(
+    "section, field",
+    (
+        ("header", "ORIGINATOR"),
+        ("metadata", "OBJECT_NAME"),
+        ("data", "USER_DEFINED_EVENT"),
+    ),
+)
+def test_string_values_with_delimiter_suffix_round_trip(
+    omm, tmp_path, file_format, suffix, section, field
+):
+    getattr(omm, section)[field] = f"MANEUVER_{suffix}"
+    output_path = tmp_path / f"output.{file_format}"
+    omm.save_as(output_path, file_format=file_format)
+    assert OrbitMeanElementsMessage.open(output_path) == omm
+
+
+@pytest.mark.parametrize(
+    "delimiter", ("META_START", "META_STOP", "COVARIANCE_START", "COVARIANCE_STOP")
+)
+def test_kvn_rejects_section_delimiters(tmp_path, delimiter):
+    source = tmp_path / "invalid.omm"
+    source.write_text((SAMPLE_DIR / "sample.omm").read_text() + f"\n{delimiter}\n")
+    with pytest.raises(ValueError, match=f"Invalid OMM delimiter .*: {delimiter}"):
+        OrbitMeanElementsMessage.open(source)
+
+
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
 def test_v2_save_and_open(omm_v2, tmp_path, file_format):
     output_path = tmp_path / f"output.{file_format}"
     omm_v2.save_as(output_path, file_format=file_format)

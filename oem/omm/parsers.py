@@ -52,9 +52,9 @@ def _parse_kvn(
         line = raw_line.strip()
         if not line or line.startswith("COMMENT"):
             continue
-        if line.endswith("_START") or line.endswith("_STOP"):
-            raise ValueError(f"Invalid OMM delimiter on line {number}: {line}")
         if "=" not in line:
+            if line.endswith("_START") or line.endswith("_STOP"):
+                raise ValueError(f"Invalid OMM delimiter on line {number}: {line}")
             raise ValueError(f"Invalid OMM entry on line {number}")
         key, value = (entry.strip() for entry in line.split("=", 1))
         if not key or (not value and key not in ("CREATION_DATE", "ORIGINATOR")):
