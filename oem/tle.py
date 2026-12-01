@@ -8,7 +8,7 @@ from astropy.coordinates import (
     CartesianRepresentation,
 )
 from astropy.time import Time
-from sgp4.api import SGP4_ERRORS, Satrec
+from sgp4.api import SGP4_ERRORS, Satrec, jday
 
 from oem import OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
@@ -97,8 +97,16 @@ def _sample_tle_at_epoch_array(
 ) -> Tuple[np.ndarray, np.ndarray]:
     if frame not in ("TEME", "ICRF"):
         raise ValueError(f"Unsupported frame: {frame}")
-    jd1 = np.array([epoch.utc.jd1 for epoch in epochs])
-    jd2 = np.array([epoch.utc.jd2 for epoch in epochs])
+    # SGP4 element initialization converts UTC calendar fields directly with
+    # jday, so the same convention must be used here. Astropy's utc.jd1/jd2
+    # instead follows the leap-second-aware UTC timeline, which disagrees
+    # with that convention throughout any day containing a leap second.
+    jd_pairs = []
+    for epoch in epochs:
+        year, month, day, hour, minute, second = epoch.utc.to_value("ymdhms")
+        jd_pairs.append(jday(year, month, day, hour, minute, second))
+    jd1 = np.array([pair[0] for pair in jd_pairs])
+    jd2 = np.array([pair[1] for pair in jd_pairs])
     err, r, v = satrec.sgp4_array(jd1, jd2)
     if any(err):
         detail = SGP4_ERRORS.get(err[0], "unknown error")
