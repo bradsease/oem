@@ -201,3 +201,129 @@ def test_real_reference_ric():
             decimal=6,
         )
         np.testing.assert_almost_equal(state_compare.velocity_ric, 0)
+
+
+def _linear_ephemeris(
+    start, spans, position_offset=(0, 0, 0), velocity_offset=(0, 0, 0)
+):
+    segments = []
+    for bounds in spans:
+        states = [
+            State(
+                start + TimeDelta(seconds, format="sec"),
+                "ICRF",
+                "EARTH",
+                np.array([7000, 7.5 * seconds, 0])
+                + position_offset
+                + np.asarray(velocity_offset) * seconds,
+                np.array([0, 7.5, 0]) + velocity_offset,
+            )
+            for seconds in bounds
+        ]
+        segment = OrbitEphemerisMessage.from_states(
+            states,
+            object_name="TEST",
+            object_id="2025-001A",
+            originator="TEST",
+            interpolation="LINEAR",
+            interpolation_degree=1,
+        ).segments[0]
+        segments.append(segment)
+    return OrbitEphemerisMessage.from_segments(segments, originator="TEST")
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_multisegment_compare_overlap_sampling_and_gaps(reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    offset = np.array([1, -2, 3])
+    relative_velocity = np.array([0.01, 0.02, -0.01])
+    origin = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    target = _linear_ephemeris(
+        start, ((20, 80), (90, 230), (250, 350)), offset, relative_velocity
+    )
+    compare = origin - target if reverse else target - origin
+    sign = -1 if reverse else 1
+
+    # One target segment overlaps two origin segments; gaps must remain gaps.
+    expected_spans = ((20, 80), (90, 100), (200, 230), (250, 300))
+    assert not compare.is_empty
+    assert len(compare.segments) == len(expected_spans)
+    for segment, bounds in zip(compare, expected_spans):
+        assert not segment.is_empty
+        assert segment.span == (segment.start_time, segment.stop_time)
+        np.testing.assert_allclose(
+            [(epoch - start).sec for epoch in segment.span],
+            bounds,
+            rtol=0,
+            atol=1e-8,
+        )
+        for epoch in (
+            segment.start_time,
+            segment.start_time + (segment.stop_time - segment.start_time) / 2,
+            segment.stop_time,
+        ):
+            assert epoch in segment and epoch in compare
+            seconds = (epoch - start).sec
+            expected_position = sign * (offset + relative_velocity * seconds)
+            for actual in (segment(epoch), compare(epoch)):
+                assert actual.epoch == epoch
+                np.testing.assert_allclose(
+                    actual.position, expected_position, atol=1e-10
+                )
+                np.testing.assert_allclose(actual.velocity, sign * relative_velocity)
+                assert actual.range == pytest.approx(np.linalg.norm(expected_position))
+                assert actual.range_rate == pytest.approx(
+                    np.dot(expected_position, sign * relative_velocity)
+                    / np.linalg.norm(expected_position)
+                )
+
+    samples = list(compare.steps(40))
+    np.testing.assert_allclose(
+        [(state.epoch - start).sec for state in samples],
+        (20, 60, 80, 90, 100, 200, 230, 250, 290, 300),
+        rtol=0,
+        atol=1e-8,
+    )
+    for state in samples:
+        np.testing.assert_allclose(
+            state.position,
+            sign * (offset + relative_velocity * (state.epoch - start).sec),
+            atol=1e-10,
+        )
+
+    for seconds in (-1, 10, 85, 150, 240, 325, 351):
+        epoch = start + TimeDelta(seconds, format="sec")
+        assert epoch not in compare
+        with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+            compare(epoch)
+        for segment in compare:
+            assert epoch not in segment
+            with pytest.raises(ValueError, match="not contained in SegmentCompare"):
+                segment(epoch)
+
+
+@pytest.mark.parametrize("target_span", ((100, 200), (200, 300)))
+def test_disjoint_compare_has_no_overlap(target_span):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    origin = _linear_ephemeris(start, ((0, 100),))
+    target = _linear_ephemeris(start, (target_span,))
+    compare = target - origin
+    segment = target.segments[0] - origin.segments[0]
+
+    # Touching endpoints do not constitute an overlapping interval either.
+    assert compare.is_empty
+    assert compare.segments == []
+    assert list(compare) == []
+    assert list(compare.steps(40)) == []
+    assert segment.is_empty
+    assert segment.span is None
+    for attribute in ("start_time", "stop_time"):
+        with pytest.raises(ValueError, match="contains no overlapping state"):
+            getattr(segment, attribute)
+    for seconds in (0, 100, 150, 200, 300):
+        epoch = start + TimeDelta(seconds, format="sec")
+        assert epoch not in compare and epoch not in segment
+        with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+            compare(epoch)
+        with pytest.raises(ValueError, match="not contained in SegmentCompare"):
+            segment(epoch)
