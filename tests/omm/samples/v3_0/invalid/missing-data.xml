@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invalid because an OMM segment must contain data. -->
+<omm id="CCSDS_OMM_VERS" version="3.0">
+  <header />
+  <body>
+    <segment>
+      <metadata />
+    </segment>
+  </body>
+</omm>
