@@ -397,7 +397,7 @@ def _leap_day_omm(timestamp):
         "2017-01-01T00:00:00",
     ],
 )
-def test_at_uses_sgp4_calendar_convention_on_leap_second_day(timestamp):
+def test_at_matches_zero_elapsed_at_element_epoch_on_leap_second_day(timestamp):
     from sgp4.api import jday
 
     omm, fields = _leap_day_omm(timestamp)
@@ -419,6 +419,56 @@ def test_at_uses_sgp4_calendar_convention_on_leap_second_day(timestamp):
     converted = omm.to_oem(epoch, epoch + 120 * u.s, 30, frame="TEME")
     assert np.linalg.norm(state.position - expected) < 1e-6
     assert np.linalg.norm(converted.states[0].position - expected) < 1e-6
+
+
+def _tsince_state(fields, minutes):
+    satellite = Satrec()
+    initialize(satellite, fields)
+    error, position, _ = satellite.sgp4_tsince(minutes)
+    assert error == 0
+    return np.array(position)
+
+
+def test_at_uses_elapsed_time_across_leap_second():
+    omm, fields = _leap_day_omm("2016-12-31T12:00:00")
+    # 2016-12-31T12:00:00 to 2017-01-01T12:00:00 is 86,401 elapsed seconds.
+    epoch = Time("2017-01-01T12:00:00", scale="utc")
+    expected = _tsince_state(fields, 86401 / 60)
+    state = omm.at(epoch, frame="TEME")
+    assert np.linalg.norm(state.position - expected) < 1e-6
+
+
+def test_at_zero_elapsed_at_element_epoch():
+    omm, fields = _leap_day_omm("2016-12-31T12:00:00")
+    state = omm.at(Time("2016-12-31T12:00:00", scale="utc"), frame="TEME")
+    assert np.linalg.norm(state.position - _tsince_state(fields, 0)) < 1e-6
+
+
+def test_at_distinct_states_inside_leap_second_and_midnight():
+    omm, fields = _leap_day_omm("2016-12-31T23:59:00")
+    inside = Time("2016-12-31T23:59:60.0", scale="utc")
+    after = Time("2017-01-01T00:00:00", scale="utc")
+    p_inside = omm.at(inside, frame="TEME").position
+    p_after = omm.at(after, frame="TEME").position
+    assert np.linalg.norm(p_inside - _tsince_state(fields, 1.0)) < 1e-6
+    assert np.linalg.norm(p_after - _tsince_state(fields, 61 / 60)) < 1e-6
+    assert np.linalg.norm(p_after - p_inside) > 1.0
+
+
+def test_to_oem_is_continuous_through_leap_second_and_matches_at():
+    omm, fields = _leap_day_omm("2016-12-31T23:59:00")
+    start = Time("2016-12-31T23:59:58", scale="utc")
+    stop = Time("2017-01-01T00:00:02", scale="utc")
+    converted = omm.to_oem(start, stop, 1, frame="TEME")
+    states = list(converted.states)
+    assert len(states) == 6
+    positions = np.array([state.position for state in states])
+    # 7.6 km/s orbital speed: one-second spacing, no repeated or backward state
+    steps = np.linalg.norm(np.diff(positions, axis=0), axis=1)
+    assert np.all(steps > 7.0) and np.all(steps < 8.5)
+    for state in states:
+        direct = omm.at(state.epoch, frame="TEME")
+        assert np.linalg.norm(direct.position - state.position) < 1e-6
 
 
 def test_at_defaults_to_icrf(omm):

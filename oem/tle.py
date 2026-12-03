@@ -8,7 +8,8 @@ from astropy.coordinates import (
     CartesianRepresentation,
 )
 from astropy.time import Time
-from sgp4.api import SGP4_ERRORS, Satrec, jday
+from sgp4.api import SGP4_ERRORS, Satrec
+from sgp4.ext import invjday
 
 from oem import OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
@@ -97,16 +98,31 @@ def _sample_tle_at_epoch_array(
 ) -> Tuple[np.ndarray, np.ndarray]:
     if frame not in ("TEME", "ICRF"):
         raise ValueError(f"Unsupported frame: {frame}")
-    # SGP4 element initialization converts UTC calendar fields directly with
-    # jday, so the same convention must be used here. Astropy's utc.jd1/jd2
-    # instead follows the leap-second-aware UTC timeline, which disagrees
-    # with that convention throughout any day containing a leap second.
-    jd_pairs = []
-    for epoch in epochs:
-        year, month, day, hour, minute, second = epoch.utc.to_value("ymdhms")
-        jd_pairs.append(jday(year, month, day, hour, minute, second))
-    jd1 = np.array([pair[0] for pair in jd_pairs])
-    jd2 = np.array([pair[1] for pair in jd_pairs])
+    # SGP4 propagates in minutes since the element epoch. Compute that interval
+    # as true elapsed time on the UTC timeline (leap-second aware), so samples
+    # stay continuous through a leap second. The element epoch itself is stored
+    # by SGP4 as a UTC calendar date, so it is rebuilt from its calendar fields.
+    year, month, day, hour, minute, second = invjday(satrec.jdsatepoch)
+    day_seconds = satrec.jdsatepochF * 86400.0
+    hour = int(day_seconds // 3600)
+    minute = int(day_seconds % 3600 // 60)
+    second = day_seconds % 60
+    element_epoch = Time(
+        {
+            "year": year,
+            "month": month,
+            "day": day,
+            "hour": hour,
+            "minute": minute,
+            "second": second,
+        },
+        scale="utc",
+    )
+    elapsed_minutes = np.array(
+        [(epoch.utc - element_epoch).to_value(u.min) for epoch in epochs]
+    )
+    jd1 = np.full(len(elapsed_minutes), satrec.jdsatepoch)
+    jd2 = satrec.jdsatepochF + elapsed_minutes / 1440.0
     err, r, v = satrec.sgp4_array(jd1, jd2)
     if any(err):
         detail = SGP4_ERRORS.get(err[0], "unknown error")
