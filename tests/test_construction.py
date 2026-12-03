@@ -67,31 +67,6 @@ def test_from_states_infers_segment_fields():
     assert metadata["INTERPOLATION_DEGREE"] == 1
 
 
-@pytest.mark.parametrize("version", ("2.0", "3.0"))
-@pytest.mark.parametrize(
-    "include_start,include_stop",
-    [(False, False), (True, True), (True, False), (False, True)],
-)
-def test_from_states_with_optional_useable_bounds(version, include_start, include_stop):
-    states = _states()
-    fields = {"ccsds_oem_vers": version}
-    start = states[0].epoch
-    stop = states[-1].epoch
-    if include_start:
-        start += 10 * u.s
-        fields["useable_start_time"] = start
-    if include_stop:
-        stop -= 10 * u.s
-        fields["useable_stop_time"] = stop
-
-    message = _from_states(states, **fields)
-
-    assert message.span == (start, stop)
-    metadata = message.segments[0].metadata
-    assert ("USEABLE_START_TIME" in metadata) is include_start
-    assert ("USEABLE_STOP_TIME" in metadata) is include_stop
-
-
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
 def test_from_states_round_trip_with_covariance(tmp_path, file_format):
     states = _states()

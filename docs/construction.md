@@ -56,13 +56,6 @@ directly to CCSDS fields, so the standard `useable_start_time` and
 Keywords may be supplied in any order; constructor-generated header and metadata
 fields are written in CCSDS order.
 
-`useable_start_time` and `useable_stop_time` may be supplied independently to
-exclude interpolation padding at either end. Each absent usable bound falls
-back to the corresponding `START_TIME` or `STOP_TIME`, unless the constructor
-infers usable bounds from state coverage when covariance data extends beyond it.
-The effective usable interval must be ordered and contained within the total
-data bounds.
-
 `Covariance` requires an exactly symmetric 6x6 matrix. Covariances can be supplied
 with the states:
 

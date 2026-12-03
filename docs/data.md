@@ -28,11 +28,6 @@ for state in segment:
 
 Both the ephemeris and segment objects support interpolation of states. If a segment has fewer state vectors than its declared interpolation degree requires, sampling uses all available states at the highest supported degree. If the requested epoch is not within the usable date range specified in the OEM file headers, this action will raise an exception.
 
-The `USEABLE_START_TIME` and `USEABLE_STOP_TIME` metadata fields are independently
-optional. Each missing field defaults to the corresponding `START_TIME` or
-`STOP_TIME`. The resulting usable interval must be ordered and contained within
-those total data bounds.
-
 ```python
 from astropy.time import Time
 
