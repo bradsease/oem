@@ -35,27 +35,20 @@ class ConstrainMetadataUseableTime(Constraint):
     versions = ["*"]
 
     def func(self, metadata: "MetaDataSection") -> None:
-        if "USEABLE_START_TIME" in metadata or "USEABLE_STOP_TIME" in metadata:
-            require(
-                "USEABLE_START_TIME" in metadata,
-                "USEABLE_STOP_TIME provided without USEABLE_START_TIME",
-            )
-            require(
-                "USEABLE_STOP_TIME" in metadata,
-                "USEABLE_START_TIME provided without USEABLE_STOP_TIME",
-            )
-            require(
-                metadata["USEABLE_START_TIME"] <= metadata["USEABLE_STOP_TIME"],
-                "USEABLE_START_TIME after USEABLE_STOP_TIME",
-            )
-            require(
-                metadata["USEABLE_START_TIME"] >= metadata["START_TIME"],
-                "USEABLE_START_TIME before START_TIME",
-            )
-            require(
-                metadata["USEABLE_STOP_TIME"] <= metadata["STOP_TIME"],
-                "USEABLE_STOP_TIME after STOP_TIME",
-            )
+        start = metadata.useable_start_time
+        stop = metadata.useable_stop_time
+        require(
+            start <= stop,
+            "USEABLE_START_TIME after USEABLE_STOP_TIME",
+        )
+        require(
+            start >= metadata["START_TIME"],
+            "USEABLE_START_TIME before START_TIME",
+        )
+        require(
+            stop <= metadata["STOP_TIME"],
+            "USEABLE_STOP_TIME after STOP_TIME",
+        )
 
 
 class ConstrainMetaDataInterpolation(Constraint):

@@ -1,5 +1,5 @@
 CCSDS_OEM_VERS = 2.0
-COMMENT Invalid example of a violation of the useable time constraints
+COMMENT Invalid example of a useable start time after the total stop time
 CREATION_DATE = 1996-11-04T17:22:31
 ORIGINATOR = NASA/JPL
 
@@ -10,7 +10,7 @@ CENTER_NAME         = MARS BARYCENTER
 REF_FRAME           = EME2000
 TIME_SYSTEM         = UTC
 START_TIME          = 1996-12-18T12:00:00.331
-USEABLE_START_TIME  = 1996-12-18T12:10:00.331
+USEABLE_START_TIME  = 1996-12-28T21:29:00.331
 STOP_TIME           = 1996-12-28T21:28:00.331
 INTERPOLATION       = HERMITE
 INTERPOLATION_DEGREE = 7
