@@ -8,8 +8,8 @@ from astropy.coordinates import (
     CartesianRepresentation,
 )
 from astropy.time import Time
+from erfa import jd2cal
 from sgp4.api import SGP4_ERRORS, Satrec
-from sgp4.ext import invjday
 
 from oem import OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
@@ -101,9 +101,11 @@ def _sample_tle_at_epoch_array(
     # SGP4 propagates in minutes since the element epoch. Compute that interval
     # as true elapsed time on the UTC timeline (leap-second aware), so samples
     # stay continuous through a leap second. The element epoch itself is stored
-    # by SGP4 as a UTC calendar date, so it is rebuilt from its calendar fields.
-    year, month, day, hour, minute, second = invjday(satrec.jdsatepoch)
-    day_seconds = satrec.jdsatepochF * 86400.0
+    # by SGP4 as a uniform/calendar JD, not a UTC quasi-JD. Convert both parts
+    # to calendar fields before constructing UTC, preserving precision and
+    # handling non-midnight first parts or fractions outside [0, 1).
+    year, month, day, day_fraction = jd2cal(satrec.jdsatepoch, satrec.jdsatepochF)
+    day_seconds = day_fraction * 86400.0
     hour = int(day_seconds // 3600)
     minute = int(day_seconds % 3600 // 60)
     second = day_seconds % 60
