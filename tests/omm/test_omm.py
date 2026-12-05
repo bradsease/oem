@@ -347,6 +347,130 @@ def test_at_matches_sgp4(omm):
     np.testing.assert_allclose(state.velocity, velocity)
 
 
+def _leap_day_omm(timestamp):
+    fields = {
+        "OBJECT_ID": "1998-067A",
+        "MEAN_MOTION": "15.50103472",
+        "ECCENTRICITY": "0.0007417",
+        "INCLINATION": "51.6439",
+        "RA_OF_ASC_NODE": "211.2001",
+        "ARG_OF_PERICENTER": "17.6667",
+        "MEAN_ANOMALY": "85.6398",
+        "EPHEMERIS_TYPE": "0",
+        "CLASSIFICATION_TYPE": "U",
+        "NORAD_CAT_ID": "25544",
+        "ELEMENT_SET_NO": "999",
+        "REV_AT_EPOCH": "20248",
+        "BSTAR": "3.8792e-05",
+        "MEAN_MOTION_DOT": "1.764e-05",
+        "MEAN_MOTION_DDOT": "0",
+        "EPOCH": timestamp + ".000000",
+    }
+    return (
+        OrbitMeanElementsMessage(
+            {
+                "CCSDS_OMM_VERS": "3.0",
+                "CREATION_DATE": timestamp,
+                "ORIGINATOR": "TEST",
+            },
+            {
+                "OBJECT_NAME": "SYNTHETIC ISS-LIKE",
+                "OBJECT_ID": fields["OBJECT_ID"],
+                "CENTER_NAME": "EARTH",
+                "REF_FRAME": "TEME",
+                "TIME_SYSTEM": "UTC",
+                "MEAN_ELEMENT_THEORY": "SGP4",
+            },
+            {key: value for key, value in fields.items() if key != "OBJECT_ID"},
+        ),
+        fields,
+    )
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2016-12-30T12:00:00",
+        "2016-12-31T00:00:00",
+        "2016-12-31T12:00:00",
+        "2016-12-31T23:59:59",
+        "2017-01-01T00:00:00",
+    ],
+)
+def test_at_matches_zero_elapsed_at_element_epoch_on_leap_second_day(timestamp):
+    from sgp4.api import jday
+
+    omm, fields = _leap_day_omm(timestamp)
+    epoch = Time(timestamp, scale="utc")
+
+    satellite = Satrec()
+    initialize(satellite, fields)
+    error, zero_elapsed, _ = satellite.sgp4_tsince(0)
+    assert error == 0
+    parts = epoch.utc.to_value("ymdhms")
+    jd, fraction = jday(
+        parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second
+    )
+    error, expected, _ = satellite.sgp4(jd, fraction)
+    assert error == 0
+    np.testing.assert_allclose(expected, zero_elapsed, atol=1e-6, rtol=0)
+
+    state = omm.at(epoch, frame="TEME")
+    converted = omm.to_oem(epoch, epoch + 120 * u.s, 30, frame="TEME")
+    assert np.linalg.norm(state.position - expected) < 1e-6
+    assert np.linalg.norm(converted.states[0].position - expected) < 1e-6
+
+
+def _tsince_state(fields, minutes):
+    satellite = Satrec()
+    initialize(satellite, fields)
+    error, position, _ = satellite.sgp4_tsince(minutes)
+    assert error == 0
+    return np.array(position)
+
+
+def test_at_uses_elapsed_time_across_leap_second():
+    omm, fields = _leap_day_omm("2016-12-31T12:00:00")
+    # 2016-12-31T12:00:00 to 2017-01-01T12:00:00 is 86,401 elapsed seconds.
+    epoch = Time("2017-01-01T12:00:00", scale="utc")
+    expected = _tsince_state(fields, 86401 / 60)
+    state = omm.at(epoch, frame="TEME")
+    assert np.linalg.norm(state.position - expected) < 1e-6
+
+
+def test_at_zero_elapsed_at_element_epoch():
+    omm, fields = _leap_day_omm("2016-12-31T12:00:00")
+    state = omm.at(Time("2016-12-31T12:00:00", scale="utc"), frame="TEME")
+    assert np.linalg.norm(state.position - _tsince_state(fields, 0)) < 1e-6
+
+
+def test_at_distinct_states_inside_leap_second_and_midnight():
+    omm, fields = _leap_day_omm("2016-12-31T23:59:00")
+    inside = Time("2016-12-31T23:59:60.0", scale="utc")
+    after = Time("2017-01-01T00:00:00", scale="utc")
+    p_inside = omm.at(inside, frame="TEME").position
+    p_after = omm.at(after, frame="TEME").position
+    assert np.linalg.norm(p_inside - _tsince_state(fields, 1.0)) < 1e-6
+    assert np.linalg.norm(p_after - _tsince_state(fields, 61 / 60)) < 1e-6
+    assert np.linalg.norm(p_after - p_inside) > 1.0
+
+
+def test_to_oem_is_continuous_through_leap_second_and_matches_at():
+    omm, fields = _leap_day_omm("2016-12-31T23:59:00")
+    start = Time("2016-12-31T23:59:58", scale="utc")
+    stop = Time("2017-01-01T00:00:02", scale="utc")
+    converted = omm.to_oem(start, stop, 1, frame="TEME")
+    states = list(converted.states)
+    assert len(states) == 6
+    positions = np.array([state.position for state in states])
+    # 7.6 km/s orbital speed: one-second spacing, no repeated or backward state
+    steps = np.linalg.norm(np.diff(positions, axis=0), axis=1)
+    assert np.all(steps > 7.0) and np.all(steps < 8.5)
+    for state in states:
+        direct = omm.at(state.epoch, frame="TEME")
+        assert np.linalg.norm(direct.position - state.position) < 1e-6
+
+
 def test_at_defaults_to_icrf(omm):
     assert omm.at(omm.epoch).frame == "ICRF"
 

@@ -4,6 +4,8 @@
 
 When `oem` is installed with the `tle` extra, it provides basic support for creating OEM files from TLEs. Internally, the TLE is propagated using the `sgp4` package.
 
+Samples are propagated using the true elapsed UTC time since the element epoch, including any leap seconds in between. This keeps output continuous through a leap second, but a sample whose interval from the element epoch crosses a leap second differs from an external SGP4 call that uses calendar-based Julian dates (for example, about 7.7 km for an ISS-like orbit).
+
 Both `tle_to_oem` and `satrec_to_oem` emit `CENTER_NAME = EARTH`.
 
 ```python
