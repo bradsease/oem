@@ -13,6 +13,12 @@ instants. State epochs must be strictly increasing. All states must share a
 center and reference frame, and any `center_name` or `ref_frame` override must
 match the states; no coordinate transformations are performed.
 
+The usable sampling interval is the intersection of the metadata's usable
+interval and the state data span. Explicit bounds and covariance data cannot
+extend sampling beyond the first or last state. The supplied metadata is
+preserved. Construction raises `ValueError` if the usable interval does not
+overlap the state data.
+
 ```python
 from astropy.time import Time
 
