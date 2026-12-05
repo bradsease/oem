@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from astropy.time import Time
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
@@ -190,6 +192,19 @@ class EphemerisInterpolator(object):
 
     def _get_best_interpolator(self, epoch: Time) -> Interpolator:
         elapsed_time = (epoch - self.reference_epoch).sec
+        # Check Astropy's boundary round-off tolerance only for possible extrapolation.
+        if (
+            elapsed_time < self._window_starts[0]
+            or elapsed_time > self._window_stops[-1]
+        ) and not (
+            epoch.isclose(self._states[0][0]) or epoch.isclose(self._states[0][-1])
+        ):
+            warnings.warn(
+                f"Extrapolating state at {epoch} outside the state data range "
+                f"[{self._states[0][0]}, {self._states[0][-1]}].",
+                RuntimeWarning,
+                stacklevel=3,
+            )
         best_idx = int(np.searchsorted(self._nodes, elapsed_time))
         if best_idx == len(self._nodes):
             best_idx -= 1
