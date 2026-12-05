@@ -1,8 +1,9 @@
 import pytest
 from astropy import units
 from astropy.time import Time, TimeDelta
+from sgp4.api import Satrec
 
-from oem.tle import tle_to_oem
+from oem.tle import satrec_to_oem, tle_to_oem
 from oem.tools import format_epoch
 
 SAMPLE_TLE = (
@@ -45,6 +46,40 @@ def test_equivalent_time_scales_produce_same_states():
         assert utc_state.epoch == tt_state.epoch
         assert utc_state.position == pytest.approx(tt_state.position)
         assert utc_state.velocity == pytest.approx(tt_state.velocity)
+
+
+@pytest.mark.parametrize("jd_shift", (0, 0.25, 0.5, 0.75, 1, -0.5, -1, 2, -2))
+@pytest.mark.parametrize(
+    "tle_epoch, calendar_date",
+    (("19343", "2019-12-09"), ("16366", "2016-12-31")),
+)
+def test_satrec_to_oem_equivalent_epoch_splits(jd_shift, tle_epoch, calendar_date):
+    tle = (SAMPLE_TLE[0].replace("19343", tle_epoch), SAMPLE_TLE[1])
+    canonical = Satrec.twoline2rv(*tle)
+    resplit = Satrec.twoline2rv(*tle)
+    # Include non-midnight first parts and fractions outside [0, 1), with
+    # rollover in both directions, without changing the stored element epoch.
+    resplit.jdsatepoch += jd_shift
+    resplit.jdsatepochF -= jd_shift
+    assert resplit.jdsatepoch + resplit.jdsatepochF == (
+        canonical.jdsatepoch + canonical.jdsatepochF
+    )
+
+    start = Time(f"{calendar_date}T16:38:29.363424", scale="utc")
+    stop = start + 1 * units.s
+    expected = satrec_to_oem(canonical, start, stop, 1, frame="TEME")
+    actual = satrec_to_oem(resplit, start, stop, 1, frame="TEME")
+    assert len(actual.states) == len(expected.states) == 2
+    for seconds, (reference, state) in enumerate(zip(expected.states, actual.states)):
+        # The calendar timestamp is the exact TLE epoch, even on a leap-second
+        # day: treating the uniform SGP4 JD as a UTC quasi-JD would shift it.
+        error, position, velocity = canonical.sgp4_tsince(seconds / 60)
+        assert error == 0
+        assert reference.position == pytest.approx(position, rel=0, abs=1e-8)
+        assert reference.velocity == pytest.approx(velocity, rel=0, abs=1e-11)
+        assert state.epoch == reference.epoch
+        assert state.position == pytest.approx(reference.position, rel=0, abs=1e-8)
+        assert state.velocity == pytest.approx(reference.velocity, rel=0, abs=1e-11)
 
 
 def test_non_utc_epochs_generate_consistent_utc_oem():
