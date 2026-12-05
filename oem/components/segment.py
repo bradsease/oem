@@ -44,18 +44,6 @@ class ConstrainEphemerisSegmentStateVectors(Constraint):
         )
 
 
-class ConstrainEphemerisSegmentTimeCoverage(Constraint):
-    """Require state data to overlap the usable time range."""
-
-    versions = ["*"]
-
-    def func(self, ephemeris_segment: "EphemerisSegment") -> None:
-        require(
-            ephemeris_segment.useable_start_time <= ephemeris_segment.useable_stop_time,
-            "Usable time range does not overlap state data",
-        )
-
-
 def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Tuple[Any, ...], ...]:
     if len(raw_data_rows) == 0:
         raise ValueError("Empty data section.")
@@ -90,7 +78,6 @@ class EphemerisSegment(object):
     _constraint_spec = ConstraintSpecification(
         ConstrainEphemerisSegmentCovariance,
         ConstrainEphemerisSegmentStateVectors,
-        ConstrainEphemerisSegmentTimeCoverage,
     )
 
     def __init__(
@@ -332,13 +319,13 @@ class EphemerisSegment(object):
 
     @property
     def useable_start_time(self) -> Time:
-        """Return the later of the metadata start and the first state epoch."""
-        return max(self.metadata.useable_start_time, self._state_data[0][0])
+        """Return epoch of start of useable state data range"""
+        return self.metadata.useable_start_time
 
     @property
     def useable_stop_time(self) -> Time:
-        """Return the earlier of the metadata stop and the last state epoch."""
-        return min(self.metadata.useable_stop_time, self._state_data[0][-1])
+        """Return epoch of end of useable state data range"""
+        return self.metadata.useable_stop_time
 
     @property
     def span(self) -> Tuple[Time, Time]:

@@ -28,13 +28,6 @@ for state in segment:
 
 Both the ephemeris and segment objects support interpolation of states. If a segment has fewer state vectors than its declared interpolation degree requires, sampling uses all available states at the highest supported degree. If the requested epoch is not within the usable date range specified in the OEM file headers, this action will raise an exception.
 
-The usable range is also limited to the first and last state epochs. The
-segment's `useable_start_time`, `useable_stop_time`, and `span` properties show
-this intersection. Sampling, stepping, resampling, and comparisons use these
-limits, even if the metadata or covariance data extends beyond the state data.
-The original metadata remains available in `segment.metadata`. A file with no
-overlap between its usable interval and state data raises `ValueError` on load.
-
 ```python
 from astropy.time import Time
 
