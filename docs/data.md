@@ -69,9 +69,7 @@ Use `.copy()` to create a completely independent state, covariance, segment, or
 OEM. Changes to the copy do not mutate the original object.
 
 ```python
-original_originator = ephemeris.header["ORIGINATOR"]
 copied = ephemeris.copy()
 copied.header["ORIGINATOR"] = "NEW ORIGINATOR"
-
-assert ephemeris.header["ORIGINATOR"] == original_originator
+# The original ephemeris is unchanged.
 ```
