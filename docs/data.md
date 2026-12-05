@@ -18,11 +18,6 @@ for segment in ephemeris:
 
 Epochs are represented as `astropy.time.Time` objects. Unsupported time systems use Astropy's `local` scale, which cannot be converted to a defined time scale. Positions, velocities, and accelerations are `numpy` arrays.
 
-Use `.copy()` to create an independent state, covariance, segment, or OEM.
-The copy has separate epoch storage. In-place changes to a copied epoch do not
-change the source object. Segment and OEM copies also include independent
-state and covariance epochs.
-
 Address specific segments through the `.segments` attribute.
 
 ```python
@@ -68,4 +63,15 @@ To read OEM metadata, access the `.header` attribute. The header acts as a dicti
 ```python
 print(ephemeris.header["CCSDS_OEM_VERS"])
 print(ephemeris.segments[0].metadata["CENTER_NAME"])
+```
+
+Use `.copy()` to create a completely independent state, covariance, segment, or
+OEM. Changes to the copy do not mutate the original object.
+
+```python
+original_originator = ephemeris.header["ORIGINATOR"]
+copied = ephemeris.copy()
+copied.header["ORIGINATOR"] = "NEW ORIGINATOR"
+
+assert ephemeris.header["ORIGINATOR"] == original_originator
 ```
