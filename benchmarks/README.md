@@ -17,6 +17,9 @@ The covariance serialization benchmark also uses the existing
 `tests/samples/v2_0/valid/sample02.oem` fixture. It measures both `scientific` and
 `fixed_cm` output in KVN and XML formats.
 
+The copy benchmarks measure segment and OEM copies, plus non-in-place
+resampling at a 120-second cadence. They also measure an OEM copy with covariance.
+
 Install the development dependencies, including the benchmark plugin:
 
 ```console
@@ -50,6 +53,7 @@ focus on a benchmark's relative change rather than its absolute timing.
 | `test_traversal.py` | Source-state and stepped traversal | `State` object materialization and interpolated iteration at a 10-minute cadence. |
 | `test_serialization.py` | `save_as` in KVN and XML | OEM formatting, serialization, and output write I/O. |
 | `test_comparison.py` | Comparison construction and sampling | Compatible-segment matching, overlap detection, interpolation, and RIC calculations. |
+| `test_copy.py` | Segment/OEM copies and non-in-place resampling | Copy construction, independent data storage, and resampling at a lower cadence. |
 
 Fixtures are parsed outside the measurement except in the parsing and
 first-sample benchmarks, which deliberately include that work. Serialization

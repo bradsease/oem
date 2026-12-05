@@ -124,7 +124,7 @@ class State(object):
     def copy(self) -> "State":
         """Create an independent copy of this instance."""
         return State(
-            self.epoch,
+            self.epoch.copy(),
             self.frame,
             self.center,
             self.position.copy(),
@@ -210,5 +210,5 @@ class Covariance(object):
     def copy(self) -> "Covariance":
         """Create an independent copy of this instance."""
         return Covariance(
-            self.epoch, self.frame, self.matrix.copy(), version=self.version
+            self.epoch.copy(), self.frame, self.matrix.copy(), version=self.version
         )

@@ -18,6 +18,11 @@ for segment in ephemeris:
 
 Epochs are represented as `astropy.time.Time` objects. Unsupported time systems use Astropy's `local` scale, which cannot be converted to a defined time scale. Positions, velocities, and accelerations are `numpy` arrays.
 
+Use `.copy()` to create an independent state, covariance, segment, or OEM.
+The copy has separate epoch storage. In-place changes to a copied epoch do not
+change the source object. Segment and OEM copies also include independent
+state and covariance epochs.
+
 Address specific segments through the `.segments` attribute.
 
 ```python

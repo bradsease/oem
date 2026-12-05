@@ -1,3 +1,4 @@
+from copy import deepcopy
 from itertools import chain
 from typing import Any, Callable, Iterator, Optional, Sequence, Tuple, Union
 
@@ -218,8 +219,8 @@ class EphemerisSegment(object):
         """Create an independent copy of this instance."""
         return EphemerisSegment(
             self.metadata.copy(),
-            self._state_data,
-            self._covariance_data if self.has_covariance else None,
+            deepcopy(self._state_data),
+            deepcopy(self._covariance_data) if self.has_covariance else None,
             version=self.version,
         )
 
