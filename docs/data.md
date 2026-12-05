@@ -64,3 +64,12 @@ To read OEM metadata, access the `.header` attribute. The header acts as a dicti
 print(ephemeris.header["CCSDS_OEM_VERS"])
 print(ephemeris.segments[0].metadata["CENTER_NAME"])
 ```
+
+Use `.copy()` to create a completely independent state, covariance, segment, or
+OEM. Changes to the copy do not mutate the original object.
+
+```python
+copied = ephemeris.copy()
+copied.header["ORIGINATOR"] = "NEW ORIGINATOR"
+# The original ephemeris is unchanged.
+```
