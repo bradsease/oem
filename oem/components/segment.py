@@ -15,6 +15,7 @@ from oem.parsers import COV_XML_KEYS
 from oem.tools import (
     _bulk_parse_epochs,
     epoch_span_contains,
+    format_epoch,
     format_float_scientific,
     require,
     time_range,
@@ -258,6 +259,8 @@ class EphemerisSegment(object):
         with a new list of states sampled at the desired sampling interval.
         The useable stop time is always included, so the final interval may be
         shorter when the span is not evenly divisible by ``step_size``.
+        Total time bounds are updated to cover the resampled states and retained
+        covariance data. Covariance data and useable time bounds are unchanged.
 
         Args:
             step_size (float): Requested sample interval in seconds.
@@ -281,6 +284,13 @@ class EphemerisSegment(object):
                 for epoch in epochs
             )
             self._state_data = tuple(zip(*states))
+            start, stop = self._state_data[0][0], self._state_data[0][-1]
+            if self._covariance_data:
+                covariance_epochs = Time(self._covariance_data[0])
+                start = min(start, covariance_epochs.min())
+                stop = max(stop, covariance_epochs.max())
+            self.metadata["START_TIME"] = format_epoch(start)
+            self.metadata["STOP_TIME"] = format_epoch(stop)
             self._interpolator = None
         else:
             segment = self.copy().resample(step_size, in_place=True)

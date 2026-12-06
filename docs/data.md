@@ -52,6 +52,11 @@ Sampling with `.steps()` or `.resample()` always includes the exact usable stop
 time. If the last cadence epoch differs from the stop only within Astropy's
 numerical tolerance (about 40 picoseconds), the exact stop replaces it.
 
+Resampling replaces state data within each segment's usable interval and removes
+state records outside that interval. It updates `START_TIME` and `STOP_TIME` to
+cover the resampled states and all retained covariance records. Covariance
+records are not resampled, and usable time bounds do not change.
+
 It is also possible to retrieve a complete list of states and covariances through the `.states` and `.covariances` properties.
 
 ```python
