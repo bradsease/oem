@@ -85,6 +85,13 @@ class EphemerisCompare(object):
         segments = []
         for origin_segment in origin:
             for target_segment in target:
+                if (
+                    origin_segment.metadata["REF_FRAME"]
+                    != target_segment.metadata["REF_FRAME"]
+                    or origin_segment.metadata["CENTER_NAME"]
+                    != target_segment.metadata["CENTER_NAME"]
+                ):
+                    continue
                 segments.append(target_segment - origin_segment)
         self._segments = [entry for entry in segments if not entry.is_empty]
 

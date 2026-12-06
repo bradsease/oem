@@ -1,6 +1,7 @@
 import pytest
-from astropy.time import Time
+from astropy.time import Time, TimeDelta
 
+from oem import OrbitEphemerisMessage
 from oem.components import State
 
 
@@ -22,6 +23,38 @@ def test_construct_comparison(benchmark, comparison_oems):
     """Measure compatible-segment matching and overlap construction."""
     origin, target = comparison_oems
     benchmark(lambda: target - origin)
+
+
+@pytest.mark.parametrize("segment_count", (1, 10, 50))
+def test_construct_multisegment_comparison(benchmark, segment_count):
+    """Measure pair matching for compatible OEMs with separate time spans."""
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    segments = []
+    for index in range(segment_count):
+        states = [
+            State(
+                start + TimeDelta(seconds, format="sec"),
+                "ICRF",
+                "EARTH",
+                [7000, 7.5 * seconds, 0],
+                [0, 7.5, 0],
+            )
+            for seconds in (120 * index, 120 * index + 60)
+        ]
+        segments.extend(
+            OrbitEphemerisMessage.from_states(
+                states,
+                object_name="TEST",
+                object_id="2025-001A",
+                originator="TEST",
+                interpolation="LINEAR",
+                interpolation_degree=1,
+            ).segments
+        )
+    ephemeris = OrbitEphemerisMessage.from_segments(segments, originator="TEST")
+
+    comparison = benchmark(lambda: ephemeris - ephemeris)
+    assert len(comparison.segments) == segment_count
 
 
 def test_sample_comparison(benchmark, comparison_oems):
