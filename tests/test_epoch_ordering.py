@@ -8,6 +8,7 @@ from astropy.time import Time
 
 from oem import OrbitEphemerisMessage
 from oem.components import State
+from oem.tools import _require_increasing_epochs
 
 
 def _write_message(tmp_path, file_format, epochs):
@@ -124,3 +125,39 @@ def test_open_rejects_non_increasing_epochs(tmp_path, file_format, date, seconds
         OrbitEphemerisMessage.convert(source, output, "kvn")
 
     assert output.read_text() == "existing output"
+
+
+@pytest.mark.parametrize(
+    "operation", ("open", "convert", "from_states", "from_segments")
+)
+def test_workflows_check_epoch_order_once(tmp_path, monkeypatch, operation):
+    source = _write_message(
+        tmp_path, "kvn", ("2025-01-01T00:00:00", "2025-01-01T00:00:01")
+    )
+    message = OrbitEphemerisMessage.open(source)
+    calls = []
+
+    def track_check(epochs):
+        calls.append(len(epochs))
+        _require_increasing_epochs(epochs)
+
+    monkeypatch.setattr(
+        "oem.components.segment._require_increasing_epochs", track_check
+    )
+    monkeypatch.setattr("oem.interface._require_increasing_epochs", track_check)
+
+    if operation == "open":
+        OrbitEphemerisMessage.open(source)
+    elif operation == "convert":
+        OrbitEphemerisMessage.convert(source, tmp_path / "converted.xml", "xml")
+    elif operation == "from_states":
+        OrbitEphemerisMessage.from_states(
+            message.states,
+            object_name="TEST",
+            object_id="2025-001A",
+            originator="TEST",
+        )
+    else:
+        OrbitEphemerisMessage.from_segments(message.segments, originator="TEST")
+
+    assert calls == [2]

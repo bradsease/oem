@@ -235,6 +235,29 @@ def test_constructors_reject_nonincreasing_states(offsets, constructor):
             _from_states(states)
 
 
+@pytest.mark.parametrize("representation", ("array", "tuple", "list"))
+def test_from_segments_preserves_data_and_rechecks_mutated_epochs(representation):
+    segment = _from_states(_states()).segments[0]
+    epochs = Time(segment._state_data[0])
+    if representation != "array":
+        epochs = {"tuple": tuple, "list": list}[representation](epochs)
+    state_data = (epochs, *segment._state_data[1:])
+    segment._state_data = state_data
+
+    message = OrbitEphemerisMessage.from_segments([segment], originator="EXAMPLE")
+
+    assert message.segments[0] is segment
+    assert segment._state_data is state_data
+    assert segment._state_data[0] is epochs
+
+    if representation == "array":
+        epochs[1] = epochs[0]
+    else:
+        epochs[1][...] = epochs[0]
+    with pytest.raises(ValueError, match="not ordered by epoch"):
+        OrbitEphemerisMessage.from_segments([segment], originator="EXAMPLE")
+
+
 def test_from_states_includes_covariances_in_data_bounds():
     states = _states()
     covariance = Covariance(states[-1].epoch + 60 * u.s, "EME2000", np.eye(6))

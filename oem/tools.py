@@ -121,6 +121,18 @@ def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> T
     return Time(epochs, format=fmt, scale=time_system, precision=6)
 
 
+def _require_increasing_epochs(epochs: Union[Time, Sequence[Time]]) -> None:
+    """Require strict epoch order, reusing an existing Time array when available."""
+    if len(epochs) < 2:
+        return
+    if not isinstance(epochs, Time):
+        epochs = Time(epochs)
+    require(
+        bool((epochs[:-1] < epochs[1:]).all()),
+        "States in data section are not ordered by epoch",
+    )
+
+
 def parse_integer(input: str, metadata: "KeyValueSection") -> int:
     """Parse integer value.
 
