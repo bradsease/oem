@@ -259,8 +259,6 @@ class EphemerisSegment(object):
         with a new list of states sampled at the desired sampling interval.
         The useable stop time is always included, so the final interval may be
         shorter when the span is not evenly divisible by ``step_size``.
-        Total time bounds are updated to cover the resampled states and retained
-        covariance data. Covariance data and useable time bounds are unchanged.
 
         Args:
             step_size (float): Requested sample interval in seconds.

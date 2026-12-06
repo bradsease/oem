@@ -19,8 +19,6 @@ The covariance serialization benchmark also uses the existing
 
 The copy benchmarks measure segment and OEM copies, plus non-in-place
 resampling at a 120-second cadence. They also measure an OEM copy with covariance.
-Padded resampling cases retain either 2 or 1000 covariance records. These cases
-include covariance copying and total time bound updates.
 
 Install the development dependencies, including the benchmark plugin:
 

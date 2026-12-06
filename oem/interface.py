@@ -523,9 +523,6 @@ class OrbitEphemerisMessage(object):
         all segments contained in this OEM. Each segment's useable stop time is
         always included, so its final interval may be shorter when its span is
         not evenly divisible by ``step_size``.
-        Each segment's total time bounds are updated to cover its resampled
-        states and retained covariance data. Covariance data and useable time
-        bounds are unchanged.
 
         Args:
             step_size (float): Requested sample interval in seconds.
