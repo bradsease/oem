@@ -115,6 +115,58 @@ def test_bulk_parse_epochs_unsupported_time_system_warns():
     assert len(parsed_epochs) == len(epochs)
 
 
+@pytest.mark.parametrize("representation", ("array", "tuple", "list"))
+@pytest.mark.parametrize(
+    "offsets, valid",
+    (
+        ((), True),
+        ((0,), True),
+        ((0, 1), True),
+        ((0, 1e-9), True),
+        ((0, 0), False),
+        ((1, 0), False),
+        ((0, 2, 1), False),
+    ),
+)
+def test_require_increasing_epochs(representation, offsets, valid):
+    epochs = Time("2025-01-01", scale="utc") + TimeDelta(offsets, format="sec")
+    original = epochs.copy()
+    if representation != "array":
+        epochs = {"tuple": tuple, "list": list}[representation](epochs)
+
+    if valid:
+        tools._require_increasing_epochs(epochs)
+    else:
+        with pytest.raises(ValueError, match="not ordered by epoch"):
+            tools._require_increasing_epochs(epochs)
+
+    assert list(epochs) == list(original)
+
+
+@pytest.mark.parametrize("offset", (0, 1))
+def test_require_increasing_epochs_with_mixed_time_scales(offset):
+    first = Time("2025-01-01", scale="utc")
+    second = (first + TimeDelta(offset, format="sec")).tai
+    if offset:
+        tools._require_increasing_epochs((first, second))
+    else:
+        with pytest.raises(ValueError, match="not ordered by epoch"):
+            tools._require_increasing_epochs((first, second))
+    assert first.scale == "utc"
+    assert second.scale == "tai"
+
+
+def test_require_increasing_epochs_across_leap_second():
+    epochs = Time(
+        ("2016-12-31T23:59:59", "2016-12-31T23:59:60", "2017-01-01T00:00:00"),
+        scale="utc",
+    )
+
+    tools._require_increasing_epochs(epochs)
+    with pytest.raises(ValueError, match="not ordered by epoch"):
+        tools._require_increasing_epochs(epochs[::-1])
+
+
 @pytest.mark.parametrize(
     "duration, step, expected_elapsed",
     (

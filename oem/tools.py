@@ -105,9 +105,6 @@ def _coerce_epoch_yday(epoch: str) -> str:
 def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> Time:
     """Parse OEM standard epochs using metadata TIME_SYSTEM.
 
-    Applies time-ordered constraint to input epochs. For faster comparisons,
-    the strings are compared directly prior to parsing.
-
     Args:
         epochs (list of str):
         metadata (MetaDataSection): Metadata corresponding to this epoch.
@@ -122,6 +119,18 @@ def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> T
         epochs = tuple(_coerce_epoch_yday(epoch) for epoch in epochs)
 
     return Time(epochs, format=fmt, scale=time_system, precision=6)
+
+
+def _require_increasing_epochs(epochs: Union[Time, Sequence[Time]]) -> None:
+    """Require strict epoch order, reusing an existing Time array when available."""
+    if len(epochs) < 2:
+        return
+    if not isinstance(epochs, Time):
+        epochs = Time(epochs)
+    require(
+        bool((epochs[:-1] < epochs[1:]).all()),
+        "States in data section are not ordered by epoch",
+    )
 
 
 def parse_integer(input: str, metadata: "KeyValueSection") -> int:
