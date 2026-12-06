@@ -48,6 +48,10 @@ for state in ephemeris.steps(60):
     print(state.epoch, state.position, state.velocity)
 ```
 
+Sampling with `.steps()` or `.resample()` always includes the exact usable stop
+time. If the last cadence epoch differs from the stop only within Astropy's
+numerical tolerance (about 40 picoseconds), the exact stop replaces it.
+
 It is also possible to retrieve a complete list of states and covariances through the `.states` and `.covariances` properties.
 
 ```python
