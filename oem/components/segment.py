@@ -51,12 +51,12 @@ def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Tuple[Any, ...],
 
     raw_data_columns = tuple(zip(*raw_data_rows))
 
-    epochs = raw_data_columns[0]
-    sorted = all(epochs[idx] < epochs[idx + 1] for idx in range(len(epochs) - 1))
-    require(sorted, "States in data section are not ordered by epoch")
-
-    epochs = tuple(_bulk_parse_epochs(raw_data_columns[0], metadata))
-    return (epochs, *raw_data_columns[1:])
+    epochs = _bulk_parse_epochs(raw_data_columns[0], metadata)
+    require(
+        bool((epochs[:-1] < epochs[1:]).all()),
+        "States in data section are not ordered by epoch",
+    )
+    return (tuple(epochs), *raw_data_columns[1:])
 
 
 def _process_covariances(

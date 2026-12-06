@@ -105,9 +105,6 @@ def _coerce_epoch_yday(epoch: str) -> str:
 def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> Time:
     """Parse OEM standard epochs using metadata TIME_SYSTEM.
 
-    Applies time-ordered constraint to input epochs. For faster comparisons,
-    the strings are compared directly prior to parsing.
-
     Args:
         epochs (list of str):
         metadata (MetaDataSection): Metadata corresponding to this epoch.
