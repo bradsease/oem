@@ -94,14 +94,12 @@ class EphemerisSegment(object):
         self._covariance_data = covariance_data
         self._constraint_spec.apply(self)
         self._interpolator: Optional[EphemerisInterpolator] = None
+        self._interpolator_settings: Optional[Tuple[str, int]] = None
 
     def __call__(self, epoch: Time) -> State:
         if epoch not in self:
             raise ValueError(f"Epoch {epoch} not contained in segment.")
-        if not self._interpolator:
-            self._init_interpolator()
-        assert self._interpolator is not None
-        position, velocity, acceleration = self._interpolator(epoch)
+        position, velocity, acceleration = self._get_interpolator()(epoch)
         return State(
             epoch,
             self.metadata["REF_FRAME"],
@@ -206,14 +204,18 @@ class EphemerisSegment(object):
                 for idx, key in enumerate(COV_XML_KEYS):
                     SubElement(covdata, key).text = format_float_scientific(cov[idx])
 
-    def _init_interpolator(self) -> None:
+    def _get_interpolator(self) -> EphemerisInterpolator:
         if "INTERPOLATION" in self.metadata:
             method = self.metadata["INTERPOLATION"]
             order = self.metadata["INTERPOLATION_DEGREE"]
         else:
             method = "LAGRANGE"
             order = 5
-        self._interpolator = EphemerisInterpolator(self._state_data, method, order)
+        settings = (method.lower(), order)
+        if self._interpolator is None or settings != self._interpolator_settings:
+            self._interpolator = EphemerisInterpolator(self._state_data, method, order)
+            self._interpolator_settings = settings
+        return self._interpolator
 
     def copy(self) -> "EphemerisSegment":
         """Create an independent copy of this instance."""
@@ -266,9 +268,7 @@ class EphemerisSegment(object):
             EphemerisSegment: Resampled EphemerisSegment. Output is
                 an indepdent instance if in_place is True.
         """
-        if not self._interpolator:
-            self._init_interpolator()
-        assert self._interpolator is not None
+        interpolator = self._get_interpolator()
 
         epochs = time_range(self.useable_start_time, self.useable_stop_time, step_size)
 
@@ -276,9 +276,7 @@ class EphemerisSegment(object):
             states = (
                 (
                     epoch,
-                    *chain.from_iterable(
-                        self._interpolator(epoch)[: 2 + self.has_accel]
-                    ),
+                    *chain.from_iterable(interpolator(epoch)[: 2 + self.has_accel]),
                 )
                 for epoch in epochs
             )

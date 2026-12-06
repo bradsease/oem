@@ -195,6 +195,152 @@ def test_linear_interpolation_sampling_interfaces():
     np.testing.assert_allclose(resampled_state.velocity, expected_velocity)
 
 
+@pytest.fixture
+def mutable_interpolation_oem(request):
+    has_accel = request.param
+    states = []
+    for seconds in range(0, 40, 10):
+        epoch = Time(f"2025-01-01T00:00:{seconds:02d}", scale="utc", precision=6)
+        states.append(
+            State(
+                epoch,
+                "ICRF",
+                "EARTH",
+                [7000 + 0.001 * seconds**4, 0, 0],
+                [0.004 * seconds**3, 0, 0],
+                acceleration=[0.012 * seconds**2, 0, 0] if has_accel else None,
+            )
+        )
+    return OrbitEphemerisMessage.from_states(
+        states,
+        object_name="TEST",
+        object_id="2025-001A",
+        originator="TEST",
+        interpolation="LAGRANGE",
+        interpolation_degree=3,
+    )
+
+
+@pytest.mark.parametrize("mutable_interpolation_oem", (True, False), indirect=True)
+@pytest.mark.parametrize(
+    "updates",
+    (
+        {"INTERPOLATION": "HERMITE"},
+        {"INTERPOLATION_DEGREE": "1"},
+        {"INTERPOLATION": "LINEAR", "INTERPOLATION_DEGREE": "1"},
+    ),
+)
+def test_sampling_uses_updated_interpolation_metadata(
+    mutable_interpolation_oem, updates, tmp_path
+):
+    oem = mutable_interpolation_oem
+    segment = oem.segments[0]
+    epoch = segment.useable_start_time + TimeDelta(5, format="sec")
+    before = segment(epoch)
+    for key, value in updates.items():
+        segment.metadata[key] = value
+    expected = segment.copy()(epoch)
+    assert not np.allclose(before.position, expected.position, rtol=0, atol=1e-6)
+
+    output = tmp_path / "updated.oem"
+    oem.save_as(output)
+    for actual in (
+        segment(epoch),
+        oem(epoch),
+        list(segment.steps(5))[1],
+        list(oem.steps(5))[1],
+        OrbitEphemerisMessage.open(output)(epoch),
+    ):
+        np.testing.assert_allclose(actual.position, expected.position)
+        np.testing.assert_allclose(actual.velocity, expected.velocity)
+        if expected.acceleration is None:
+            assert actual.acceleration is None
+        else:
+            np.testing.assert_allclose(actual.acceleration, expected.acceleration)
+
+
+@pytest.mark.parametrize("mutable_interpolation_oem", (True, False), indirect=True)
+@pytest.mark.parametrize("in_place", (True, False))
+@pytest.mark.parametrize("use_segment", (True, False))
+@pytest.mark.parametrize(
+    "updates",
+    (
+        {"INTERPOLATION": "HERMITE"},
+        {"INTERPOLATION_DEGREE": "1"},
+        {"INTERPOLATION": "LINEAR", "INTERPOLATION_DEGREE": "1"},
+    ),
+)
+def test_resampling_uses_updated_interpolation_metadata(
+    mutable_interpolation_oem, updates, in_place, use_segment
+):
+    oem = mutable_interpolation_oem
+    segment = oem.segments[0]
+    epoch = segment.useable_start_time + TimeDelta(5, format="sec")
+    segment(epoch)
+    for key, value in updates.items():
+        segment.metadata[key] = value
+    expected = list(segment.copy().steps(5))
+
+    source = segment if use_segment else oem
+    resampled = source.resample(5, in_place=in_place)
+    actual_states = list(resampled.states)
+    assert len(actual_states) == len(expected)
+    for actual, reference in zip(actual_states, expected):
+        assert actual.epoch == reference.epoch
+        np.testing.assert_allclose(actual.position, reference.position)
+        np.testing.assert_allclose(actual.velocity, reference.velocity)
+        if reference.acceleration is None:
+            assert actual.acceleration is None
+        else:
+            np.testing.assert_allclose(actual.acceleration, reference.acceleration)
+
+
+@pytest.mark.parametrize("mutable_interpolation_oem", (False,), indirect=True)
+def test_interpolation_cache_reused_until_settings_change(mutable_interpolation_oem):
+    segment = mutable_interpolation_oem.segments[0]
+    epoch = segment.useable_start_time + TimeDelta(5, format="sec")
+    segment(epoch)
+    interpolator = segment._interpolator
+
+    segment.metadata["OBJECT_NAME"] = "RENAMED"
+    segment.metadata["INTERPOLATION"] = "lagrange"
+    segment.metadata["INTERPOLATION_DEGREE"] = "03"
+    segment(epoch)
+    assert segment._interpolator is interpolator
+
+    segment.metadata["INTERPOLATION_DEGREE"] = "1"
+    segment(epoch)
+    assert segment._interpolator is not interpolator
+    updated = segment._interpolator
+    segment(epoch)
+    assert segment._interpolator is updated
+
+
+@pytest.mark.parametrize("mutable_interpolation_oem", (False,), indirect=True)
+def test_interpolation_cache_tracks_default_settings(mutable_interpolation_oem):
+    segment = mutable_interpolation_oem.segments[0]
+    epoch = segment.useable_start_time + TimeDelta(5, format="sec")
+    segment(epoch)
+    interpolator = segment._interpolator
+
+    del segment.metadata._fields["INTERPOLATION"]
+    del segment.metadata._fields["INTERPOLATION_DEGREE"]
+    expected = segment.copy()(epoch)
+    np.testing.assert_allclose(segment(epoch).position, expected.position)
+    assert segment._interpolator is not interpolator
+    default_interpolator = segment._interpolator
+
+    segment.metadata["INTERPOLATION"] = "LAGRANGE"
+    segment.metadata["INTERPOLATION_DEGREE"] = "5"
+    segment(epoch)
+    assert segment._interpolator is default_interpolator
+
+    segment.metadata["INTERPOLATION_DEGREE"] = "1"
+    expected = segment.copy()(epoch)
+    np.testing.assert_allclose(segment(epoch).position, expected.position)
+    assert segment._interpolator is not default_interpolator
+
+
 @pytest.mark.parametrize("has_accel", (True, False))
 @pytest.mark.parametrize(
     "method, order",
