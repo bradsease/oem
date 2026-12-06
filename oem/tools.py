@@ -224,6 +224,9 @@ def is_kvn(file_path: Union[str, Path]) -> bool:
 def time_range(start_time: Time, stop_time: Time, step_sec: float) -> Iterator[Time]:
     """Sample a range of astropy Times.
 
+    The exact stop replaces the last cadence epoch if they differ only within
+    Astropy's default numerical tolerance (about 40 picoseconds).
+
     Args:
         start_time (Time): Initial time in sample span.
         stop_time (Time): Final time in sample span, included in the output.
@@ -246,7 +249,9 @@ def time_range(start_time: Time, stop_time: Time, step_sec: float) -> Iterator[T
     step_count = int(delta // step_sec)
     for index in range(1, step_count + 1):
         epoch = start_time + TimeDelta(index * step_sec, format="sec")
-        if epoch >= stop_time:
+        # Check numerical equality only at the last cadence epoch, not at
+        # every sample. Time arithmetic can place it just before the stop.
+        if epoch >= stop_time or (index == step_count and epoch.isclose(stop_time)):
             break
         yield epoch
     yield stop_time

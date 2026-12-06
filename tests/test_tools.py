@@ -151,3 +151,71 @@ def test_time_range_zero_duration_yields_one_epoch():
     epoch = Time("2024-02-08T19:46:03", scale="utc")
 
     assert list(tools.time_range(epoch, epoch, 10)) == [epoch]
+
+
+@pytest.mark.parametrize("scale", ("utc", "tai", "tt"))
+@pytest.mark.parametrize("precision", (3, 6, 9))
+@pytest.mark.parametrize(
+    "start_text, stop_text, step, count",
+    (
+        ("2024-01-01T00:10:00", "2024-01-01T00:12:00", 30, 5),
+        ("2019-12-09T16:39:00", "2019-12-09T18:39:00", 120, 61),
+        ("2024-01-01T00:10:00", "2024-01-01T00:10:00.3", 0.1, 4),
+    ),
+)
+def test_time_range_does_not_repeat_stop(
+    scale, precision, start_text, stop_text, step, count
+):
+    start = Time(start_text, scale=scale, precision=precision)
+    stop = Time(stop_text, scale=scale, precision=precision)
+
+    epochs = list(tools.time_range(start, stop, step))
+    formatted = [tools.format_epoch(epoch) for epoch in epochs]
+
+    assert len(epochs) == count
+    assert epochs[0] is start
+    assert epochs[-1] is stop
+    assert all(left < right for left, right in zip(epochs, epochs[1:]))
+    assert len(set(formatted)) == count
+
+
+@pytest.mark.parametrize("offset, count", ((-1e-9, 4), (1e-9, 5)))
+def test_time_range_preserves_distinct_nanosecond_stop(offset, count):
+    start = Time("2024-01-01T00:10:00", scale="utc")
+    cadence_stop = start + TimeDelta(3, format="sec")
+    stop = cadence_stop + TimeDelta(offset, format="sec")
+
+    epochs = list(tools.time_range(start, stop, 1))
+
+    assert len(epochs) == count
+    assert epochs[-1] is stop
+    if offset > 0:
+        assert epochs[-2] == cadence_stop
+
+
+def test_time_range_includes_leap_second_and_stop_once():
+    start = Time("2016-12-31T23:59:59", scale="utc")
+    stop = Time("2017-01-01T00:00:00", scale="utc")
+
+    epochs = list(tools.time_range(start, stop, 1))
+
+    assert len(epochs) == 3
+    assert epochs[0] is start
+    assert epochs[1].isot == "2016-12-31T23:59:60.000"
+    assert epochs[-1] is stop
+
+
+@pytest.mark.parametrize("step", (0, -1))
+def test_time_range_rejects_nonpositive_step(step):
+    start = Time("2024-01-01T00:10:00", scale="utc")
+    stop = Time("2024-01-01T00:12:00", scale="utc")
+
+    with pytest.raises(ValueError, match="step_sec must be positive"):
+        list(tools.time_range(start, stop, step))
+
+
+def test_time_range_reversed_span_is_empty():
+    start = Time("2024-01-01T00:12:00", scale="utc")
+    stop = Time("2024-01-01T00:10:00", scale="utc")
+
+    assert list(tools.time_range(start, stop, 30)) == []
