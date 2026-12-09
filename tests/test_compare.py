@@ -414,3 +414,88 @@ def test_disjoint_compare_has_no_overlap(target_span):
             compare(epoch)
         with pytest.raises(ValueError, match="not contained in SegmentCompare"):
             segment(epoch)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"REF_FRAME": "GCRF"},
+        {"CENTER_NAME": "MARS"},
+        {"REF_FRAME": "GCRF", "CENTER_NAME": "MARS"},
+    ],
+)
+def test_mixed_metadata_ephemeris_self_compare(changes):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    ephemeris = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    for key, value in changes.items():
+        ephemeris.segments[1].metadata[key] = value
+
+    comparison = ephemeris - ephemeris
+
+    assert not comparison.is_empty
+    assert [segment.span for segment in comparison] == [
+        segment.span for segment in ephemeris
+    ]
+    for state in comparison.steps(40):
+        assert state.epoch in comparison
+        np.testing.assert_array_equal(state.position, 0)
+        np.testing.assert_array_equal(state.velocity, 0)
+
+
+@pytest.mark.parametrize(
+    "field,value", [("REF_FRAME", "GCRF"), ("CENTER_NAME", "MARS")]
+)
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ephemeris_compare_skips_incompatible_overlap(field, value, reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    spans = ((0, 100), (200, 300), (400, 500))
+    offset = np.array([1, -2, 3])
+    origin = _linear_ephemeris(start, spans)
+    target = _linear_ephemeris(start, spans, offset)
+    target.segments[1].metadata[field] = value
+
+    comparison = origin - target if reverse else target - origin
+
+    assert not comparison.is_empty
+    assert [segment.span for segment in comparison] == [
+        origin.segments[index].span for index in (0, 2)
+    ]
+    skipped_epoch = Time("2025-01-01T00:04:00", scale="utc")
+    assert skipped_epoch in origin and skipped_epoch in target
+    assert skipped_epoch not in comparison
+    with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+        comparison(skipped_epoch)
+    samples = list(comparison.steps(60))
+    assert len(samples) == 6
+    for state in samples:
+        np.testing.assert_allclose(state.position, -offset if reverse else offset)
+        np.testing.assert_array_equal(state.velocity, 0)
+
+
+@pytest.mark.parametrize(
+    "field,value", [("REF_FRAME", "GCRF"), ("CENTER_NAME", "MARS")]
+)
+@pytest.mark.parametrize("target_span", [(0, 100), (200, 300)])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ephemeris_compare_all_incompatible(field, value, target_span, reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    origin = _linear_ephemeris(start, ((0, 100),))
+    target = _linear_ephemeris(start, (target_span,))
+    target.segments[0].metadata[field] = value
+
+    # Direct segment comparisons must still reject incompatible metadata.
+    with pytest.raises(ValueError, match="frame or central body mismatch"):
+        if reverse:
+            origin.segments[0] - target.segments[0]
+        else:
+            target.segments[0] - origin.segments[0]
+
+    comparison = origin - target if reverse else target - origin
+
+    assert comparison.is_empty
+    assert comparison.segments == []
+    assert list(comparison) == []
+    assert list(comparison.steps(60)) == []
+    assert start not in comparison
+    with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+        comparison(start)

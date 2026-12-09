@@ -25,7 +25,7 @@ def test_construct_comparison(benchmark, comparison_oems):
     benchmark(lambda: target - origin)
 
 
-@pytest.mark.parametrize("segment_count", (1, 10, 50))
+@pytest.mark.parametrize("segment_count", (1, 4, 10, 16, 50))
 def test_construct_multisegment_comparison(benchmark, segment_count):
     """Measure pair matching for compatible OEMs with separate time spans."""
     start = Time("2025-01-01T00:00:00", scale="utc")

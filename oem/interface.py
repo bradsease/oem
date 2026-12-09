@@ -11,6 +11,7 @@ from oem.compare import EphemerisCompare
 from oem.parsers import parse_kvn_oem, parse_xml_oem
 from oem.tools import (
     _open,
+    _require_increasing_epochs,
     format_epoch,
     format_float_decimal,
     format_float_scientific,
@@ -418,11 +419,7 @@ class OrbitEphemerisMessage(object):
             header_fields["CCSDS_OEM_VERS"] = version
 
         for segment in segments:
-            epochs = segment._state_data[0]
-            require(
-                all(epochs[idx] < epochs[idx + 1] for idx in range(len(epochs) - 1)),
-                "States in data section are not ordered by epoch",
-            )
+            _require_increasing_epochs(segment._state_data[0])
 
         header_fields.setdefault("CREATION_DATE", Time.now())
         if isinstance(header_fields["CREATION_DATE"], (Time, dt.datetime)):

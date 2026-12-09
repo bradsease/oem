@@ -14,6 +14,7 @@ from oem.interp import EphemerisInterpolator
 from oem.parsers import COV_XML_KEYS
 from oem.tools import (
     _bulk_parse_epochs,
+    _require_increasing_epochs,
     epoch_span_contains,
     format_epoch,
     format_float_scientific,
@@ -52,12 +53,9 @@ def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Tuple[Any, ...],
 
     raw_data_columns = tuple(zip(*raw_data_rows))
 
-    epochs = raw_data_columns[0]
-    sorted = all(epochs[idx] < epochs[idx + 1] for idx in range(len(epochs) - 1))
-    require(sorted, "States in data section are not ordered by epoch")
-
-    epochs = tuple(_bulk_parse_epochs(raw_data_columns[0], metadata))
-    return (epochs, *raw_data_columns[1:])
+    epochs = _bulk_parse_epochs(raw_data_columns[0], metadata)
+    _require_increasing_epochs(epochs)
+    return (tuple(epochs), *raw_data_columns[1:])
 
 
 def _process_covariances(

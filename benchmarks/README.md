@@ -20,6 +20,11 @@ The covariance serialization benchmark also uses the existing
 The copy benchmarks measure segment and OEM copies, plus non-in-place
 resampling at a 120-second cadence. They also measure an OEM copy with covariance.
 
+The construction benchmarks use synthetic segments with 10, 1,000, and 10,000
+states. They measure complete `from_segments` and `from_states` calls, including
+epoch-order validation. Input segments and State objects are built before
+measurement.
+
 Install the development dependencies, including the benchmark plugin:
 
 ```console
@@ -54,6 +59,7 @@ focus on a benchmark's relative change rather than its absolute timing.
 | `test_serialization.py` | `save_as` in KVN and XML | OEM formatting, serialization, and output write I/O. |
 | `test_comparison.py` | Comparison construction and sampling | Compatible-segment matching, overlap detection, interpolation, and RIC calculations. |
 | `test_copy.py` | Segment/OEM copies and non-in-place resampling | Copy construction, independent data storage, and resampling at a lower cadence. |
+| `test_construction.py` | Programmatic OEM construction | Complete constructors, including epoch validation, with input data prepared outside measurement. |
 
 Fixtures are parsed outside the measurement except in the parsing and
 first-sample benchmarks, which deliberately include that work. Serialization
