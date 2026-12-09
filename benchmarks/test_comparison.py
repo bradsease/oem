@@ -1,5 +1,5 @@
 import pytest
-from astropy.time import Time
+from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
 from oem.components import State
@@ -25,30 +25,35 @@ def test_construct_comparison(benchmark, comparison_oems):
     benchmark(lambda: target - origin)
 
 
-@pytest.mark.parametrize("segment_count", [1, 4, 16])
+@pytest.mark.parametrize("segment_count", (1, 4, 10, 16, 50))
 def test_construct_multisegment_comparison(benchmark, segment_count):
-    """Measure pair matching for compatible, separated segments."""
+    """Measure pair matching for compatible OEMs with separate time spans."""
+    start = Time("2025-01-01T00:00:00", scale="utc")
     segments = []
     for index in range(segment_count):
         states = [
             State(
-                Time(f"2025-01-01T00:{2 * index:02d}:{second:02d}", scale="utc"),
+                start + TimeDelta(seconds, format="sec"),
                 "ICRF",
                 "EARTH",
-                [7000, 7.5 * second, 0],
+                [7000, 7.5 * seconds, 0],
                 [0, 7.5, 0],
             )
-            for second in (0, 30)
+            for seconds in (120 * index, 120 * index + 60)
         ]
         segments.extend(
             OrbitEphemerisMessage.from_states(
-                states, object_name="TEST", object_id="2025-001A", originator="TEST"
+                states,
+                object_name="TEST",
+                object_id="2025-001A",
+                originator="TEST",
+                interpolation="LINEAR",
+                interpolation_degree=1,
             ).segments
         )
-    message = OrbitEphemerisMessage.from_segments(segments, originator="TEST")
+    ephemeris = OrbitEphemerisMessage.from_segments(segments, originator="TEST")
 
-    comparison = benchmark(lambda: message - message)
-
+    comparison = benchmark(lambda: ephemeris - ephemeris)
     assert len(comparison.segments) == segment_count
 
 

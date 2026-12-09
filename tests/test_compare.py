@@ -232,6 +232,93 @@ def _linear_ephemeris(
     return OrbitEphemerisMessage.from_segments(segments, originator="TEST")
 
 
+@pytest.mark.parametrize(
+    ("frame", "center"),
+    (("GCRF", "EARTH"), ("ICRF", "MARS"), ("GCRF", "MARS")),
+)
+def test_multisegment_self_compare_mixed_frames_and_centers(frame, center):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    ephemeris = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    ephemeris.segments[1].metadata["REF_FRAME"] = frame
+    ephemeris.segments[1].metadata["CENTER_NAME"] = center
+
+    compare = ephemeris - ephemeris
+
+    assert not compare.is_empty
+    assert len(compare.segments) == 2
+    samples = list(compare.steps(50))
+    np.testing.assert_allclose(
+        [(state.epoch - start).sec for state in samples],
+        (0, 50, 100, 200, 250, 300),
+        rtol=0,
+        atol=1e-8,
+    )
+    for state in samples:
+        assert state.epoch in compare
+        np.testing.assert_array_equal(compare(state.epoch).position, 0)
+        assert state.range == 0
+        assert state.range_rate == 0
+    assert start + TimeDelta(150, format="sec") not in compare
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize(
+    ("frame", "center"),
+    (("GCRF", "EARTH"), ("ICRF", "MARS"), ("GCRF", "MARS")),
+)
+def test_ephemeris_compare_keeps_only_compatible_overlaps(frame, center, reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    offset = np.array([1, -2, 3])
+    origin = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    target = _linear_ephemeris(start, ((20, 80), (220, 280)), offset)
+    target.segments[1].metadata["REF_FRAME"] = frame
+    target.segments[1].metadata["CENTER_NAME"] = center
+
+    compare = origin - target if reverse else target - origin
+
+    assert not compare.is_empty
+    assert len(compare.segments) == 1
+    samples = list(compare.steps(30))
+    assert len(samples) == 3
+    sign = -1 if reverse else 1
+    for state, seconds in zip(samples, (20, 50, 80)):
+        epoch = state.epoch
+        assert (epoch - start).sec == pytest.approx(seconds, abs=1e-8)
+        assert epoch in compare
+        np.testing.assert_allclose(state.position, sign * offset, atol=1e-10)
+        np.testing.assert_allclose(compare(epoch).position, sign * offset, atol=1e-10)
+    epoch = start + TimeDelta(250, format="sec")
+    assert epoch not in compare
+    with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+        compare(epoch)
+
+
+@pytest.mark.parametrize("target_span", ((20, 80), (200, 300)))
+@pytest.mark.parametrize(
+    ("frame", "center"),
+    (("GCRF", "EARTH"), ("ICRF", "MARS"), ("GCRF", "MARS")),
+)
+def test_incompatible_ephemerides_compare_empty_but_segments_raise(
+    frame, center, target_span
+):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    origin = _linear_ephemeris(start, ((0, 100),))
+    target = _linear_ephemeris(start, (target_span,))
+    target.segments[0].metadata["REF_FRAME"] = frame
+    target.segments[0].metadata["CENTER_NAME"] = center
+
+    for compare in (target - origin, origin - target):
+        assert compare.is_empty
+        assert compare.segments == []
+        assert list(compare.steps(30)) == []
+        assert start not in compare
+        with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
+            compare(start)
+    for first, second in ((origin, target), (target, origin)):
+        with pytest.raises(ValueError, match="frame or central body mismatch"):
+            first.segments[0] - second.segments[0]
+
+
 @pytest.mark.parametrize("reverse", (False, True))
 def test_multisegment_compare_overlap_sampling_and_gaps(reverse):
     start = Time("2025-01-01T00:00:00", scale="utc")
