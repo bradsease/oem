@@ -126,8 +126,9 @@ def _sample_tle_at_epoch_array(
     jd1 = np.full(len(elapsed_minutes), satrec.jdsatepoch)
     jd2 = satrec.jdsatepochF + elapsed_minutes / 1440.0
     err, r, v = satrec.sgp4_array(jd1, jd2)
-    if any(err):
-        detail = SGP4_ERRORS.get(err[0], "unknown error")
+    failed = np.flatnonzero(err)
+    if failed.size:
+        detail = SGP4_ERRORS.get(err[failed[0]], "unknown error")
         raise ValueError(f"SGP4 propagation failed: {detail}")
     else:
         teme_p = CartesianRepresentation(r.T * u.km)
