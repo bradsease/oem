@@ -29,11 +29,15 @@ def test_open_xml(benchmark, real_oem, has_acceleration, tmp_path):
     """Measure XML loading with and without complete acceleration vectors."""
     source = tmp_path / "ephemeris.xml"
     real_oem.save_as(source, file_format="xml")
-    if has_acceleration:
-        tree = ElementTree.parse(source)
-        for entry in tree.iter("stateVector"):
-            for field in ("X_DDOT", "Y_DDOT", "Z_DDOT"):
+    tree = ElementTree.parse(source)
+    for entry in tree.iter("stateVector"):
+        for field in ("X_DDOT", "Y_DDOT", "Z_DDOT"):
+            existing = entry.find(field)
+            if existing is not None:
+                entry.remove(existing)
+            if has_acceleration:
                 ElementTree.SubElement(entry, field).text = "0.001"
-        tree.write(source, encoding="UTF-8", xml_declaration=True)
+    tree.write(source, encoding="UTF-8", xml_declaration=True)
 
-    benchmark(OrbitEphemerisMessage.open, source)
+    loaded = benchmark(OrbitEphemerisMessage.open, source)
+    assert all(segment.has_accel is has_acceleration for segment in loaded)
