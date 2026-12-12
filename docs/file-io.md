@@ -16,9 +16,6 @@ The `OrbitEphemerisMessage` facilitates writing of OEMs. To save an already-open
 ephemeris.save_as("output.oem", file_format="xml")
 ```
 
-Both formats write header and segment metadata fields in CCSDS order, including
-optional fields added after opening or constructing the message.
-
 The `number_format` option controls the state vector values, including optional
 acceleration. The default is `"scientific"`. Use `"fixed_cm"` for fixed-point state
 values with six decimal places. Covariance entries always use scientific notation
