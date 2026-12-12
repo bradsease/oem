@@ -7,9 +7,7 @@ from defusedxml.ElementTree import parse
 Section = Enum("Section", ["HEADER", "META", "DATA", "COVARIANCE"])
 
 
-HS = r"(?:[ \t]|$)+"
-"""Arbitrary Horizontal spacing or EOL"""
-KEY_VAL = f"([A-Z_]+){HS}={HS}(.+)"
+KEY_VAL = r"([A-Z_]+)[ \t]*=[ \t]*(.+)"
 """Key-value pair"""
 
 COV_XML_KEYS = (
@@ -38,7 +36,7 @@ COV_XML_KEYS = (
 
 
 def err(line_number: int, message: str) -> None:
-    raise ValueError(f"Error on line {line_number + 2}: {message}")
+    raise ValueError(f"Error on line {line_number}: {message}")
 
 
 def parse_kvn_oem(
@@ -50,13 +48,17 @@ def parse_kvn_oem(
     covdata = None
     data_length = None
 
-    match = re.match(KEY_VAL, ephem_file.readline())
+    lines = enumerate(ephem_file, start=1)
+    first_number, first_line = next(
+        ((number, line) for number, line in lines if line.strip()), (1, "")
+    )
+    match = re.match(KEY_VAL, first_line.strip())
     if match:
         header[match.group(1)] = match.group(2)
     if "CCSDS_OEM_VERS" not in header:
-        err(line_number=0, message='OEM file must start with "CCSDS_OEM_VERS" keyword.')
+        err(first_number, 'OEM file must start with "CCSDS_OEM_VERS" keyword.')
 
-    for idx, line in enumerate(ephem_file):
+    for idx, line in lines:
         line = line.strip()
         if line == "" or line.startswith("COMMENT"):
             continue  # TODO: Preserve comments
