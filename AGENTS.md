@@ -12,7 +12,13 @@
 - Run lint checks with `uv run flake8 oem tests --count --select=E9,F63,F7,F82 --show-source --statistics`.
 - Format all Python code with Black: `uv run black .`.
 - Use Black for all code formatting; do not introduce unrelated formatting changes.
-- Update the relevant documentation when adding features or changing interfaces that affect documented elements; do not make unrelated documentation changes.
+
+## Documentation
+
+- In `README.md`, user guides in `docs/`, and public API docstrings, document only what users need to use the public API or interpret results: behavior, parameters, return values, supported formats, errors, limitations, and numerical assumptions.
+- Update relevant docs for public interface or behavior changes and inaccurate guidance, not internal-only refactors, optimizations, or test changes.
+- Omit implementation details (private helpers, internal data structures, call/dispatch sequences, caching, and workarounds) from user-facing docs.
+- Limit edits to the affected feature; avoid unrelated changes and implementation narratives, debugging logs, or change histories in user guides.
 
 ## Pull Requests
 
