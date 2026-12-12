@@ -492,6 +492,14 @@ def test_to_oem_rejects_unsupported_frame(omm):
         omm.to_oem(omm.epoch, omm.epoch + 600 * u.s, 600, frame="INVALID")
 
 
+def test_to_oem_reports_first_propagation_error(omm):
+    # Exaggerated drag gives success at epoch, decay at day 5, and invalid
+    # eccentricity at day 10.
+    omm.data["BSTAR"] = 0.1
+    with pytest.raises(ValueError, match="satellite has decayed"):
+        omm.to_oem(omm.epoch, omm.epoch + 10 * u.day, (5 * u.day).to_value(u.s), "TEME")
+
+
 def test_to_oem_requires_sgp4_mean_element_theory(omm):
     header, metadata, data = _parts(omm)
     metadata["MEAN_ELEMENT_THEORY"] = "SGP4-XP"
