@@ -10,6 +10,8 @@ from oem import OrbitEphemerisMessage
 ephemeris = OrbitEphemerisMessage.open("input_file.oem")
 ```
 
+In KVN files, the first nonblank line must contain the `CCSDS_OEM_VERS` assignment. You can indent this line and omit spaces on either side of `=` in assignments.
+
 The `OrbitEphemerisMessage` facilitates writing of OEMs. To save an already-open OEM, use `.save_as` and optionally specify the internal data format. The default internal data format is `kvn`.
 
 ```python
