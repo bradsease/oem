@@ -1,7 +1,7 @@
 [project]
 name = "oem"
 description = "Python Orbit Ephemeris Message (OEM) tools"
-version = "1.0.0"
+version = "1.0.1"
 authors = [
     { name = "Brad Sease", email = "contact@bradsease.com" }
 ]
