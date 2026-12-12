@@ -323,9 +323,8 @@ class OmmData(OmmKeyValueSection):
             if key == "EPOCH" and isinstance(value, Time):
                 if not value.isscalar:
                     raise TypeError("EPOCH must be a scalar astropy.time.Time")
-                epoch = getattr(value, _get_time_scale(self.metadata)).replicate(
-                    precision=6
-                )
+                epoch = getattr(value, _get_time_scale(self.metadata)).replicate()
+                epoch.precision = 6
                 text = format_epoch(epoch)
             else:
                 text = str(value).strip()
