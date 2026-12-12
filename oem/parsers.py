@@ -1,6 +1,6 @@
 import re
 from enum import Enum
-from typing import Any, Dict, List, TextIO, Tuple
+from typing import Any, Dict, List, Set, TextIO, Tuple
 
 from defusedxml.ElementTree import parse
 
@@ -177,12 +177,24 @@ def parse_kvn_oem(
     return header, segments
 
 
+def _check_xml_duplicates(section: Any) -> None:
+    """Check singleton fields after XML namespace normalization."""
+    seen: Set[str] = set()
+    for entry in section:
+        if entry.tag == "COMMENT":
+            continue
+        if entry.tag in seen:
+            raise ValueError(f"Duplicate field in {section.tag}: {entry.tag}")
+        seen.add(entry.tag)
+
+
 def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     parts = parse(ephem_file).getroot()
 
     for element in parts.iter():
         element.tag = element.tag.rpartition("}")[-1]
 
+    _check_xml_duplicates(parts[0])
     header = {
         entry.tag.rpartition("}")[-1]: entry.text
         for entry in parts[0]
@@ -193,6 +205,11 @@ def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, An
     segments: List[Dict[str, Any]] = []
     for raw_segment in parts[1]:
         raw_metadata, raw_data = raw_segment
+
+        _check_xml_duplicates(raw_metadata)
+        for entry in raw_data:
+            if entry.tag in ("stateVector", "covarianceMatrix"):
+                _check_xml_duplicates(entry)
 
         segment: Dict[str, Any] = {}
         segment["header"] = {
