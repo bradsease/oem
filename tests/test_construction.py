@@ -151,6 +151,44 @@ def test_from_segments_orders_xml_header(tmp_path, include_optional):
 
 
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_save_as_orders_fields_added_after_construction(tmp_path, file_format):
+    oem = _from_states(_states())
+    oem.header["CLASSIFICATION"] = "UNCLASSIFIED"
+    metadata = oem.segments[0].metadata
+    metadata["USEABLE_STOP_TIME"] = "2026-01-01T00:00:50"
+    metadata["USEABLE_START_TIME"] = "2026-01-01T00:00:10"
+    metadata["REF_FRAME_EPOCH"] = "2000-01-01T12:00:00"
+    output = tmp_path / f"ordered.{file_format}"
+
+    oem.save_as(output, file_format=file_format)
+
+    header = ["CLASSIFICATION", "CREATION_DATE", "ORIGINATOR"]
+    segment_metadata = [
+        "OBJECT_NAME",
+        "OBJECT_ID",
+        "CENTER_NAME",
+        "REF_FRAME",
+        "REF_FRAME_EPOCH",
+        "TIME_SYSTEM",
+        "START_TIME",
+        "USEABLE_START_TIME",
+        "USEABLE_STOP_TIME",
+        "STOP_TIME",
+    ]
+    if file_format == "xml":
+        tree = ElementTree.parse(output)
+        assert [e.tag for e in tree.find("header")] == header
+        assert [e.tag for e in tree.find("body/segment/metadata")] == segment_metadata
+    else:
+        keys = [
+            line.split(" = ")[0]
+            for line in output.read_text().splitlines()
+            if " = " in line
+        ]
+        assert keys == ["CCSDS_OEM_VERS", *header, *segment_metadata]
+
+
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
 @pytest.mark.parametrize("time_system,mixed_scales", [(None, True), ("TAI", False)])
 def test_from_states_preserves_time_scales(
     tmp_path, file_format, time_system, mixed_scales

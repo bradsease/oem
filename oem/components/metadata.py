@@ -148,7 +148,7 @@ class MetaDataSection(KeyValueSection):
         return lines
 
     def _to_xml(self, parent: Any) -> None:
-        for key, value in self._fields.items():
+        for key, value in self._ordered_fields():
             SubElement(parent, key).text = value
 
     def copy(self) -> "MetaDataSection":
