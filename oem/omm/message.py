@@ -1,5 +1,6 @@
 """OMM message representation and serialization."""
 
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, List, Mapping, Optional, Sequence, Union
 
@@ -94,7 +95,9 @@ class OrbitMeanElementsMessage(object):
         satellite = self._satrec()
         from oem.tle import _sample_tle_at_epoch_array
 
-        position, velocity = _sample_tle_at_epoch_array(satellite, [epoch], frame)
+        position, velocity = _sample_tle_at_epoch_array(
+            satellite, [epoch], frame, element_epoch=self.epoch
+        )
         return State(
             epoch,
             frame,
@@ -134,6 +137,7 @@ class OrbitMeanElementsMessage(object):
             frame,
             self.metadata["OBJECT_NAME"],
             self.metadata["OBJECT_ID"],
+            element_epoch=self.epoch,
         )
 
     def _satrec(self) -> "Satrec":
@@ -156,6 +160,14 @@ class OrbitMeanElementsMessage(object):
         fields.setdefault("MEAN_MOTION_DOT", "0")
         fields.setdefault("MEAN_MOTION_DDOT", "0")
         fields["EPOCH"] = format_epoch(self.epoch)
+        if ":60." in fields["EPOCH"]:
+            # SGP4 uses uniform calendar days, but its OMM initializer uses
+            # datetime, which cannot parse second 60. Normalize only this
+            # initialization timestamp; retain the real UTC epoch for sampling.
+            calendar_epoch = datetime.strptime(
+                fields["EPOCH"].replace(":60.", ":59."), "%Y-%m-%dT%H:%M:%S.%f"
+            ) + timedelta(seconds=1)
+            fields["EPOCH"] = calendar_epoch.strftime("%Y-%m-%dT%H:%M:%S.%f")
         satellite = Satrec()
         initialize(satellite, fields)
         return satellite

@@ -57,11 +57,14 @@ def _build_segment(
     frame: str,
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
+    element_epoch: Optional[Time] = None,
 ) -> EphemerisSegment:
     start_epoch = start_epoch.utc
     stop_epoch = stop_epoch.utc
     epoch_range = list(time_range(start_epoch, stop_epoch, step))
-    position, velocity = _sample_tle_at_epoch_array(satrec, epoch_range, frame)
+    position, velocity = _sample_tle_at_epoch_array(
+        satrec, epoch_range, frame, element_epoch=element_epoch
+    )
     return EphemerisSegment(
         _build_metadata(satrec, start_epoch, stop_epoch, frame, object_name, object_id),
         (epoch_range, *zip(*position), *zip(*velocity)),
@@ -76,6 +79,7 @@ def _build_oem(
     frame: str,
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
+    element_epoch: Optional[Time] = None,
 ) -> OrbitEphemerisMessage:
     return OrbitEphemerisMessage(
         _build_header(),
@@ -88,13 +92,17 @@ def _build_oem(
                 frame,
                 object_name,
                 object_id,
+                element_epoch=element_epoch,
             )
         ],
     )
 
 
 def _sample_tle_at_epoch_array(
-    satrec: Satrec, epochs: Sequence[Time], frame: str
+    satrec: Satrec,
+    epochs: Sequence[Time],
+    frame: str,
+    element_epoch: Optional[Time] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if frame not in ("TEME", "ICRF"):
         raise ValueError(f"Unsupported frame: {frame}")
@@ -104,22 +112,25 @@ def _sample_tle_at_epoch_array(
     # by SGP4 as a uniform/calendar JD, not a UTC quasi-JD. Convert both parts
     # to calendar fields before constructing UTC, preserving precision and
     # handling non-midnight first parts or fractions outside [0, 1).
-    year, month, day, day_fraction = jd2cal(satrec.jdsatepoch, satrec.jdsatepochF)
-    day_seconds = day_fraction * 86400.0
-    hour = int(day_seconds // 3600)
-    minute = int(day_seconds % 3600 // 60)
-    second = day_seconds % 60
-    element_epoch = Time(
-        {
-            "year": year,
-            "month": month,
-            "day": day,
-            "hour": hour,
-            "minute": minute,
-            "second": second,
-        },
-        scale="utc",
-    )
+    # OMM can supply the original UTC epoch, including second 60, which the
+    # uniform SGP4 timestamp cannot distinguish from the following midnight.
+    if element_epoch is None:
+        year, month, day, day_fraction = jd2cal(satrec.jdsatepoch, satrec.jdsatepochF)
+        day_seconds = day_fraction * 86400.0
+        hour = int(day_seconds // 3600)
+        minute = int(day_seconds % 3600 // 60)
+        second = day_seconds % 60
+        element_epoch = Time(
+            {
+                "year": year,
+                "month": month,
+                "day": day,
+                "hour": hour,
+                "minute": minute,
+                "second": second,
+            },
+            scale="utc",
+        )
     elapsed_minutes = np.array(
         [(epoch.utc - element_epoch).to_value(u.min) for epoch in epochs]
     )
