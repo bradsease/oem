@@ -56,6 +56,23 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
+def test_kvn_epoch_batch_boundaries(tmp_path):
+    header = (SAMPLE_DIR / "real" / "LEO_60s.oem").read_text().split("META_STOP")[0]
+    path = tmp_path / "large.oem"
+    rows = [f"2020-153T12:00:00.{i:09d} {i} 2 3 4 5 6 7 8 9\n" for i in range(8193)]
+    path.write_text(header + "META_STOP\n" + "".join(rows))
+    states = OrbitEphemerisMessage.open(path).states
+    assert len(states) == len(rows)
+    for i in (4095, 4096, 8192):
+        assert states[i].epoch == Time(f"2020-06-01T12:00:00.{i:09d}", scale="utc")
+        np.testing.assert_array_equal(states[i].vector, [i, 2, 3, 4, 5, 6, 7, 8, 9])
+
+    rows[4096] = rows[4095]
+    path.write_text(header + "META_STOP\n" + "".join(rows))
+    with pytest.raises(ValueError, match="Malformed data section"):
+        OrbitEphemerisMessage.open(path)
+
+
 def _kvn_covariance_text(row_count, complete_first, ending):
     source = (SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem").read_text()
     preamble, covariance = source.split("COVARIANCE_START\n")

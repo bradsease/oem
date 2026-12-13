@@ -2,6 +2,7 @@ from copy import deepcopy
 from itertools import chain
 from typing import Any, Callable, Iterator, Optional, Sequence, Tuple, Union
 
+import numpy as np
 from astropy.time import Time
 from lxml.etree import SubElement
 
@@ -11,7 +12,7 @@ from oem.compare import SegmentCompare
 from oem.components.metadata import MetaDataSection
 from oem.components.types import Covariance, State
 from oem.interp import EphemerisInterpolator
-from oem.parsers import COV_XML_KEYS
+from oem.parsers import COV_XML_KEYS, _KvnRows
 from oem.tools import (
     _bulk_parse_epochs,
     _require_increasing_epochs,
@@ -47,7 +48,11 @@ class ConstrainEphemerisSegmentStateVectors(Constraint):
         )
 
 
-def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Tuple[Any, ...], ...]:
+def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
+    if isinstance(raw_data_rows, _KvnRows):
+        columns = raw_data_rows.columns()
+        _require_increasing_epochs(columns[0])
+        return columns
     if len(raw_data_rows) == 0:
         raise ValueError("Empty data section.")
 
@@ -58,15 +63,26 @@ def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Tuple[Any, ...],
     return (tuple(epochs), *raw_data_columns[1:])
 
 
-def _process_covariances(
-    metadata: Any, raw_data_rows: Any
-) -> Tuple[Tuple[Any, ...], ...]:
+def _process_covariances(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
+    if isinstance(raw_data_rows, _KvnRows):
+        return raw_data_rows.columns()
     if len(raw_data_rows) == 0:
         raise ValueError("Empty covariance section.")
     raw_data_columns = tuple(zip(*raw_data_rows))
     epochs = tuple(_bulk_parse_epochs(raw_data_columns[0], metadata))
     frames = raw_data_columns[1]
     return (epochs, frames, *raw_data_columns[2:])
+
+
+def _data_equal(left: Any, right: Any) -> bool:
+    if left is None or right is None:
+        return left is right
+    return (
+        len(left) == len(right)
+        and len(left[0]) == len(right[0])
+        and bool(np.all(left[0] == right[0]))
+        and all(np.array_equal(a, b) for a, b in zip(left[1:], right[1:]))
+    )
 
 
 class EphemerisSegment(object):
@@ -119,8 +135,8 @@ class EphemerisSegment(object):
         return isinstance(other, EphemerisSegment) and (
             self.version == other.version
             and self.metadata == other.metadata
-            and self._state_data == other._state_data
-            and self._covariance_data == other._covariance_data
+            and _data_equal(self._state_data, other._state_data)
+            and _data_equal(self._covariance_data, other._covariance_data)
         )
 
     def __sub__(self, other: "EphemerisSegment") -> SegmentCompare:

@@ -1,8 +1,13 @@
 import re
+from array import array
 from enum import Enum
 from typing import Any, Dict, List, Set, TextIO, Tuple
 
+import numpy as np
+from astropy.time import Time
 from defusedxml.ElementTree import parse
+
+from oem.tools import _bulk_parse_epochs
 
 Section = Enum("Section", ["HEADER", "META", "DATA", "COVARIANCE"])
 
@@ -41,8 +46,59 @@ def err(line_number: int, message: str) -> None:
     raise ValueError(f"Error on line {line_number + 2}: {message}")
 
 
+class _KvnRows:
+    """Collect numeric rows in one buffer and parse timestamps in batches."""
+
+    def __init__(self, metadata: Dict[str, str], section: str) -> None:
+        self.metadata, self.section = metadata, section
+        self.values = array("d")
+        self.frames: List[str] = []
+        self.dates: List[str] = []
+        self.batches: List[Time] = []
+
+    def __bool__(self) -> bool:
+        return bool(self.values)
+
+    def append(self, row: Tuple[Any, ...]) -> None:
+        """Accept a completed covariance row from the triangular matrix parser."""
+        date, frame, *values = row
+        self.frames.append(frame)
+        self.add_vector(date, values)
+
+    def add_vector(self, date: str, values: List[float]) -> None:
+        self.values.fromlist(values)
+        self.dates.append(date)
+        if len(self.dates) == 4096:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.dates:
+            try:
+                batch = _bulk_parse_epochs(self.dates, self.metadata)
+                if self.batches and batch.format != self.batches[0].format:
+                    raise ValueError("Mixed epoch formats")
+            except ValueError:
+                raise ValueError(f"Malformed {self.section} section.")
+            self.batches.append(batch)
+            self.dates.clear()
+
+    def columns(self) -> Tuple[Any, ...]:
+        self.flush()
+        if len(self.batches) > 1:
+            # A plain list makes NumPy unpack every Time scalar.
+            batches = np.empty(len(self.batches), dtype=object)
+            for i, batch in enumerate(self.batches):
+                batches[i] = batch
+            self.batches = [Time(batches, precision=6)]
+        epochs = self.batches[0]
+        columns = np.frombuffer(self.values).reshape(len(epochs), -1).T
+        if self.frames:
+            return (epochs, self.frames, *columns)
+        return (epochs, *columns)
+
+
 def parse_kvn_oem(
-    ephem_file: TextIO,
+    ephem_file: TextIO, *, _compact: bool = False
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     section = Section.HEADER
     header: Dict[str, str] = {}
@@ -70,7 +126,8 @@ def parse_kvn_oem(
                 section = Section.COVARIANCE
                 continue
 
-            date, *raw_values = line.split()
+            raw_values = line.split()
+            date = raw_values.pop(0)
             if data_length is None:
                 data_length = len(raw_values)
                 if data_length not in (6, 9):
@@ -78,10 +135,13 @@ def parse_kvn_oem(
             elif len(raw_values) != data_length:
                 err(idx, "Data contains mix of data lengths.")
             try:
-                values = tuple(float(entry) for entry in raw_values)
-            except Exception:
+                values = [float(entry) for entry in raw_values]
+            except ValueError:
                 err(idx, "Malformed data entry")
-            segments[-1]["data"].append((date, *values))
+            if _compact:
+                segments[-1]["data"].add_vector(date, values)
+            else:
+                segments[-1]["data"].append((date, *values))
 
         elif section == Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
@@ -161,6 +221,13 @@ def parse_kvn_oem(
             if line == "META_STOP":
                 section = Section.DATA
                 data_length = None
+                if _compact:
+                    if len(segments) > 1:
+                        segments[-2]["data"].flush()
+                        segments[-2]["cov"].flush()
+                    segment = segments[-1]
+                    segment["data"] = _KvnRows(segment["header"], "data")
+                    segment["cov"] = _KvnRows(segment["header"], "covariance")
                 continue
 
             match = re.match(KEY_VAL, line)
