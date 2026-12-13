@@ -471,6 +471,51 @@ def test_to_oem_is_continuous_through_leap_second_and_matches_at():
         assert np.linalg.norm(direct.position - state.position) < 1e-6
 
 
+@pytest.mark.parametrize("version", ("2.0", "3.0"))
+@pytest.mark.parametrize("fraction", ("000000", "500000"))
+@pytest.mark.parametrize("file_format", (None, "kvn", "xml"))
+@pytest.mark.parametrize("mean_motion", ("15.50103472", "1.0027"))
+def test_leap_second_element_epoch(
+    version, fraction, file_format, mean_motion, tmp_path
+):
+    source, fields = _leap_day_omm("2016-12-31T23:59:60")
+    header, metadata, data = _parts(source)
+    header["CCSDS_OMM_VERS"] = version
+    data["EPOCH"] = f"2016-12-31T23:59:60.{fraction}"
+    data["MEAN_MOTION"] = mean_motion
+    omm = OrbitMeanElementsMessage(header, metadata, data)
+    if file_format:
+        path = tmp_path / f"leap-second.{file_format}"
+        omm.save_as(path, file_format=file_format)
+        omm = OrbitMeanElementsMessage.open(path)
+    original = omm.copy()
+    element_epoch = omm.epoch
+
+    # Uniform calendar time maps second 60 to the following midnight for
+    # SGP4 initialization only. Propagation must start at the real UTC epoch.
+    fields["EPOCH"] = f"2017-01-01T00:00:00.{fraction}"
+    fields["MEAN_MOTION"] = mean_motion
+    reference = Satrec()
+    initialize(reference, fields)
+
+    start = element_epoch - 1 * u.s
+    stop = element_epoch + 2 * u.s
+    converted = omm.to_oem(start, stop, 0.5, frame="TEME")
+    assert len(converted.states) == 7
+    for index, state in enumerate(converted.states):
+        seconds = -1 + index * 0.5
+        assert abs((state.epoch - element_epoch).to_value(u.s) - seconds) < 1e-9
+        error, position, velocity = reference.sgp4_tsince(seconds / 60)
+        assert error == 0
+        direct = omm.at(state.epoch, frame="TEME")
+        equivalent = omm.at(state.epoch.tai, frame="TEME")
+        for actual in (state, direct, equivalent):
+            np.testing.assert_allclose(actual.position, position, atol=1e-8, rtol=0)
+            np.testing.assert_allclose(actual.velocity, velocity, atol=1e-11, rtol=0)
+    assert omm == original
+    assert omm.data._fields == original.data._fields
+
+
 def test_at_defaults_to_icrf(omm):
     assert omm.at(omm.epoch).frame == "ICRF"
 
