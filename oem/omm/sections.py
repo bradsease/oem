@@ -7,6 +7,7 @@ from astropy.time import Time
 
 from oem.base import Constraint, ConstraintSpecification, HeaderField, KeyValueSection
 from oem.tools import (
+    _get_time_scale,
     format_epoch,
     parse_epoch,
     parse_integer,
@@ -319,7 +320,14 @@ class OmmData(OmmKeyValueSection):
         if key.startswith("USER_DEFINED_"):
             self._fields[key] = str(value)
         else:
-            text = str(value).strip()
+            if key == "EPOCH" and isinstance(value, Time):
+                if not value.isscalar:
+                    raise TypeError("EPOCH must be a scalar astropy.time.Time")
+                epoch = getattr(value, _get_time_scale(self.metadata)).replicate()
+                epoch.precision = 6
+                text = format_epoch(epoch)
+            else:
+                text = str(value).strip()
             super().__setitem__(key, _discard_unit_annotation(key, text))
 
     def _validate_fields(self, fields: Dict[str, str]) -> None:

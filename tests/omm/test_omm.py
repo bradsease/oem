@@ -210,6 +210,69 @@ def test_copy_is_equal_and_independent(omm):
     assert omm.data["USER_DEFINED_SOURCE"] == "test fixture"
 
 
+@pytest.mark.parametrize("fixture", ("omm", "omm_v2"))
+@pytest.mark.parametrize("scale", ("utc", "tai", "tt"))
+@pytest.mark.parametrize("time_format", ("isot", "yday", "jd", "mjd"))
+def test_epoch_time_assignment_preserves_instant(request, fixture, scale, time_format):
+    source = request.getfixturevalue(fixture)
+    candidate = source.copy()
+    supplied = Time(getattr(source.epoch, scale), format=time_format, precision=3)
+    expected = source.at(source.epoch, frame="TEME")
+
+    candidate.data["EPOCH"] = supplied
+
+    assert candidate.data._fields["EPOCH"] == source.data._fields["EPOCH"]
+    assert abs((candidate.epoch - source.epoch).sec) < 1e-6
+    actual = candidate.at(source.epoch, frame="TEME")
+    np.testing.assert_allclose(actual.position, expected.position, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(actual.velocity, expected.velocity, rtol=0, atol=1e-12)
+    assert supplied.scale == scale
+    assert supplied.format == time_format
+    assert supplied.precision == 3
+
+
+@pytest.mark.parametrize("scale", ("tai", "tt"))
+def test_epoch_time_assignment_uses_declared_time_system(omm, scale):
+    header, metadata, data = _parts(omm)
+    metadata["TIME_SYSTEM"] = scale.upper()
+    metadata["MEAN_ELEMENT_THEORY"] = "OTHER"
+    data["EPOCH"] = format_epoch(getattr(omm.epoch, scale))
+    candidate = OrbitMeanElementsMessage(header, metadata, data)
+
+    candidate.data["EPOCH"] = Time(omm.epoch, format="jd")
+
+    assert candidate.epoch.scale == scale
+    assert candidate.data._fields["EPOCH"] == data["EPOCH"]
+    assert abs((candidate.epoch - omm.epoch).sec) < 1e-6
+
+
+@pytest.mark.parametrize("fixture", ("omm", "omm_v2"))
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+@pytest.mark.parametrize("compression", (None, "gzip", "bz2", "lzma"))
+def test_epoch_time_assignment_round_trip(
+    request, fixture, tmp_path, file_format, compression
+):
+    source = request.getfixturevalue(fixture)
+    candidate = source.copy()
+    candidate.data["EPOCH"] = Time(source.epoch.tai, format="jd")
+    output = tmp_path / f"epoch.{file_format}"
+    candidate.save_as(output, file_format=file_format, compression=compression)
+
+    restored = OrbitMeanElementsMessage.open(output)
+
+    assert restored == source
+    assert abs((restored.epoch - source.epoch).sec) < 1e-6
+
+
+def test_epoch_time_assignment_rejects_array_without_mutation(omm):
+    original = omm.data._fields.copy()
+
+    with pytest.raises(TypeError, match="scalar astropy.time.Time"):
+        omm.data["EPOCH"] = Time([omm.epoch])
+
+    assert omm.data._fields == original
+
+
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
 def test_save_and_open(omm, tmp_path, file_format):
     output_path = tmp_path / f"output.{file_format}"
