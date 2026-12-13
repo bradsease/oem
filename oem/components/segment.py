@@ -12,7 +12,7 @@ from oem.compare import SegmentCompare
 from oem.components.metadata import MetaDataSection
 from oem.components.types import Covariance, State
 from oem.interp import EphemerisInterpolator
-from oem.parsers import COV_XML_KEYS, _KvnData
+from oem.parsers import COV_XML_KEYS, _KvnRows
 from oem.tools import (
     _bulk_parse_epochs,
     _require_increasing_epochs,
@@ -48,26 +48,40 @@ class ConstrainEphemerisSegmentStateVectors(Constraint):
         )
 
 
-def _process_rows(metadata: MetaDataSection, rows: Any) -> Tuple[Any, ...]:
-    if not rows:
-        raise ValueError("Empty section.")
-    if isinstance(rows, _KvnData):
-        return rows.columns()
-    dates, *columns = zip(*rows)
-    return (_bulk_parse_epochs(dates, metadata), *columns)
+def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
+    if isinstance(raw_data_rows, _KvnRows):
+        columns = raw_data_rows.columns()
+        _require_increasing_epochs(columns[0])
+        return columns
+    if len(raw_data_rows) == 0:
+        raise ValueError("Empty data section.")
+
+    raw_data_columns = tuple(zip(*raw_data_rows))
+
+    epochs = _bulk_parse_epochs(raw_data_columns[0], metadata)
+    _require_increasing_epochs(epochs)
+    return (tuple(epochs), *raw_data_columns[1:])
 
 
-def _data_equal(
-    left: Optional[Tuple[Sequence[Any], ...]],
-    right: Optional[Tuple[Sequence[Any], ...]],
-) -> bool:
+def _process_covariances(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
+    if isinstance(raw_data_rows, _KvnRows):
+        return raw_data_rows.columns()
+    if len(raw_data_rows) == 0:
+        raise ValueError("Empty covariance section.")
+    raw_data_columns = tuple(zip(*raw_data_rows))
+    epochs = tuple(_bulk_parse_epochs(raw_data_columns[0], metadata))
+    frames = raw_data_columns[1]
+    return (epochs, frames, *raw_data_columns[2:])
+
+
+def _data_equal(left: Any, right: Any) -> bool:
     if left is None or right is None:
         return left is right
-    if len(left) != len(right) or len(left[0]) != len(right[0]):
-        return False
-    # Parsed epochs are Time arrays; constructed segments can hold scalar tuples.
-    return bool(np.all(left[0] == right[0])) and all(
-        np.array_equal(a, b) for a, b in zip(left[1:], right[1:])
+    return (
+        len(left) == len(right)
+        and len(left[0]) == len(right[0])
+        and bool(np.all(left[0] == right[0]))
+        and all(np.array_equal(a, b) for a, b in zip(left[1:], right[1:]))
     )
 
 
@@ -138,14 +152,13 @@ class EphemerisSegment(object):
         metadata = MetaDataSection._from_raw_data(segment["header"], version)
 
         try:
-            state_data = _process_rows(metadata, segment["data"])
-            _require_increasing_epochs(state_data[0])
+            state_data = _process_states(metadata, segment["data"])
         except Exception:
             raise ValueError("Malformed data section.")
 
         if segment.get("cov"):
             try:
-                cov_data = _process_rows(metadata, segment["cov"])
+                cov_data = _process_covariances(metadata, segment["cov"])
             except Exception:
                 raise ValueError("Malformed covariance section.")
         else:

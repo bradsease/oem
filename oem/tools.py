@@ -114,19 +114,14 @@ def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> T
         parsed_epochs (Time):
     """
     time_system = _get_time_scale(metadata)
-    stripped = [epoch.strip() for epoch in epochs]
-    return _parse_epoch_batch(
-        stripped, _identify_epoch_format(stripped[0]), time_system
-    )
+    epochs = tuple(epoch.strip() for epoch in epochs)
+    fmt = _identify_epoch_format(epochs[0])
+    if fmt != "isot":
+        epochs = tuple(_coerce_epoch_yday(epoch) for epoch in epochs)
 
-
-def _parse_epoch_batch(epochs: Sequence[str], fmt: str, time_system: str) -> Time:
-    if fmt == "yday":
-        epochs = [_coerce_epoch_yday(epoch) for epoch in epochs]
-    # Astropy can parse ASCII directly, without a full-width Unicode array.
-    return Time(
-        np.asarray(epochs, dtype="S"), format=fmt, scale=time_system, precision=6
-    )
+    # Pass ASCII directly to Astropy's fast parser.
+    epochs = np.asarray(epochs, dtype="S")
+    return Time(epochs, format=fmt, scale=time_system, precision=6)
 
 
 def _require_increasing_epochs(epochs: Union[Time, Sequence[Time]]) -> None:

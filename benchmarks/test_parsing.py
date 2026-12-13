@@ -12,7 +12,6 @@ def test_open_kvn(benchmark, real_oem_path):
 
 
 def test_open_large_kvn(benchmark, tmp_path):
-    """Load 100,000 states with full-width scientific notation."""
     sample = Path(__file__).parents[1] / "tests" / "samples" / "real" / "LEO_60s.oem"
     header, data = sample.read_text().split("META_STOP\n")
     vectors = [
@@ -20,14 +19,9 @@ def test_open_large_kvn(benchmark, tmp_path):
     ]
     source = tmp_path / "large.oem"
     with source.open("w") as stream:
-        stream.write(
-            header.replace("13:00:00.000000", "12:16:39.990000") + "META_STOP\n"
-        )
-        for index in range(100_000):
-            minute, second = divmod(index // 100, 60)
-            epoch = f"2020-06-01T12:{minute:02}:{second:02}.{index % 100:02}0000"
-            stream.write(f"{epoch} {vectors[index % len(vectors)]}\n")
-
+        stream.write(header + "META_STOP\n")
+        for i in range(100_000):
+            stream.write(f"2020-06-01T12:00:00.{i:06d} {vectors[i % len(vectors)]}\n")
     benchmark(OrbitEphemerisMessage.open, source)
 
 
