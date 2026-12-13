@@ -2,26 +2,38 @@ import warnings
 
 import numpy as np
 from astropy.time import Time
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Type
 
 
-def lagrange(x: np.ndarray, y: np.ndarray) -> np.poly1d:
-    """Create a Lagrange interpolation polynomial.
+def lagrange(x: np.ndarray, y: np.ndarray) -> Callable[[float], Any]:
+    """Create a callable Lagrange interpolation polynomial.
 
     Create a Lagrange interpolation polynomial of order N-1 where N is the
     number of (x, y) coordinates provided.
 
     Args:
         x (ndarray): Interpolation point x values, length N.
-        y (ndarray): Interpolation point y values, length N.
+        y (ndarray): Interpolation values, shape (N,) or (N, M).
 
     Returns:
-        poly (poly1d): Polynomial object called with poly(x).
+        callable: Polynomial evaluator called with a scalar x. Returns a
+            scalar or M values. Values at sample nodes are returned unchanged.
     """
-    order = x.size - 1
-    A = np.power(np.tile(x, (order + 1, 1)).T, np.arange(order + 1))
-    a = np.linalg.solve(A, y)
-    return np.poly1d(a[::-1])
+    # Scale differences, not the nodes, to retain closely spaced sample times.
+    scale = np.ptp(x) or 1.0
+    differences = (x[:, None] - x) / scale
+    np.fill_diagonal(differences, 1.0)
+    weights = 1.0 / np.prod(differences, axis=1)
+
+    def evaluate(x_eval: float) -> Any:
+        delta = x_eval - x
+        matches = np.flatnonzero(delta == 0)
+        if matches.size:
+            return y[matches[0]].copy()
+        terms = weights / delta
+        return np.dot(terms, y) / np.sum(terms)
+
+    return evaluate
 
 
 class HermitePolynomial(object):
@@ -64,7 +76,7 @@ class HermitePolynomial(object):
 
 
 class Interpolator(object):
-    _state_polynomials: List[np.poly1d]
+    _polynomial: Callable[[float], Any]
 
     @classmethod
     def _samples_required(cls, order: int) -> int:
@@ -78,7 +90,7 @@ class Interpolator(object):
         self, epoch: Time
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
         t = (epoch - self.reference_epoch).sec
-        raw_state = np.array([poly(t) for poly in self._state_polynomials])
+        raw_state = self._polynomial(t)
         position = raw_state[:3]
         velocity = raw_state[3:6]
         if len(raw_state) == 9:
@@ -111,9 +123,7 @@ class LagrangeStateInterpolator(Interpolator):
     def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
         t = self._elapsed_times(states)
         state_vectors = np.column_stack(states[1:])
-        self._state_polynomials = [
-            lagrange(t, state_vectors[:, idx]) for idx in range(state_vectors.shape[1])
-        ]
+        self._polynomial = lagrange(t, state_vectors)
 
 
 class HermiteStateInterpolator(Interpolator):
