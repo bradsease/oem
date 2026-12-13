@@ -75,6 +75,13 @@ class HermitePolynomial(object):
         return value, derivative
 
 
+def _elapsed_seconds(epochs: Sequence[Time]) -> np.ndarray:
+    reference = epochs[0]
+    if isinstance(epochs, Time):
+        return (epochs - reference).sec
+    return np.array([(epoch - reference).sec for epoch in epochs])
+
+
 class Interpolator(object):
     _polynomial: Callable[[float], Any]
 
@@ -99,10 +106,6 @@ class Interpolator(object):
             acceleration = None
         return position, velocity, acceleration
 
-    def _elapsed_times(self, states: Tuple[Sequence[Any], ...]) -> np.ndarray:
-        reference = self.reference_epoch
-        return np.array(tuple((epoch - reference).sec for epoch in states[0]))
-
     def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
         raise NotImplementedError
 
@@ -121,7 +124,7 @@ class LagrangeStateInterpolator(Interpolator):
             return int(count)
 
     def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
-        t = self._elapsed_times(states)
+        t = _elapsed_seconds(states[0])
         state_vectors = np.column_stack(states[1:])
         self._polynomial = lagrange(t, state_vectors)
 
@@ -136,7 +139,7 @@ class HermiteStateInterpolator(Interpolator):
             return int(count)
 
     def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
-        times = self._elapsed_times(states)
+        times = _elapsed_seconds(states[0])
         state_vectors = np.column_stack(states[1:])
         self._has_accel = state_vectors.shape[1] == 9
         if self._has_accel:
@@ -188,9 +191,7 @@ class EphemerisInterpolator(object):
 
     def _populate_interpolator_nodes(self, epochs: Sequence[Time], order: int) -> None:
         samples = self._samples_required(order)
-        elapsed_times = np.array(
-            [(entry - self.reference_epoch).sec for entry in epochs]
-        )
+        elapsed_times = _elapsed_seconds(epochs)
         self._window_starts = elapsed_times[: len(epochs) - samples + 1]
         self._window_stops = elapsed_times[samples - 1 :]
         self._nodes = np.array(

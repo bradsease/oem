@@ -1,8 +1,13 @@
 import re
+from array import array
 from enum import Enum
-from typing import Any, Dict, List, Set, TextIO, Tuple
+from typing import Any, Dict, List, Optional, Set, TextIO, Tuple
 
+import numpy as np
+from astropy.time import Time
 from defusedxml.ElementTree import parse
+
+from oem.tools import _get_time_scale, _identify_epoch_format, _parse_epoch_batch
 
 Section = Enum("Section", ["HEADER", "META", "DATA", "COVARIANCE"])
 
@@ -41,8 +46,64 @@ def err(line_number: int, message: str) -> None:
     raise ValueError(f"Error on line {line_number + 2}: {message}")
 
 
+class _KvnData:
+    """Pack a segment's rows as they arrive, bounding temporary epoch storage."""
+
+    def __init__(self, metadata: Dict[str, str]) -> None:
+        self.metadata = metadata
+        self.values = array("d")
+        self.frames: List[str] = []
+        self.dates: List[str] = []
+        self.batches: List[Time] = []
+
+    def __bool__(self) -> bool:
+        return bool(self.values)
+
+    def append(
+        self, date: str, values: List[float], frame: Optional[str] = None
+    ) -> None:
+        self.values.fromlist(values)
+        if frame is not None:
+            self.frames.append(frame)
+        self.dates.append(date)
+        if len(self.dates) == 4096:
+            self.flush_dates()
+
+    def flush_dates(self) -> None:
+        if not self.dates:
+            return
+        # Use one format and time scale for the entire section, including
+        # batches that start with a different spelling of the timestamp.
+        if self.batches:
+            fmt, scale = self.batches[0].format, self.batches[0].scale
+        else:
+            fmt = _identify_epoch_format(self.dates[0])
+            scale = _get_time_scale(self.metadata)
+        try:
+            self.batches.append(_parse_epoch_batch(self.dates, fmt, scale))
+        except ValueError:
+            section = "covariance" if self.frames else "data"
+            raise ValueError(f"Malformed {section} section.")
+        self.dates.clear()
+
+    def columns(self) -> Tuple[Any, ...]:
+        self.flush_dates()
+        if len(self.batches) > 1:
+            # Passing a list directly makes NumPy unpack every Time scalar.
+            batches = np.empty(len(self.batches), dtype=object)
+            for index, batch in enumerate(self.batches):
+                batches[index] = batch
+            self.batches = [Time(batches, precision=6)]
+        epochs = self.batches[0]
+        # Expose column views of the packed row buffer without copying it.
+        values = np.frombuffer(self.values, dtype=np.float64).reshape(len(epochs), -1)
+        if self.frames:
+            return (epochs, tuple(self.frames), *values.T)
+        return (epochs, *values.T)
+
+
 def parse_kvn_oem(
-    ephem_file: TextIO,
+    ephem_file: TextIO, *, _compact: bool = False
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     section = Section.HEADER
     header: Dict[str, str] = {}
@@ -61,16 +122,27 @@ def parse_kvn_oem(
         if line == "" or line.startswith("COMMENT"):
             continue  # TODO: Preserve comments
 
-        elif section == Section.DATA:
-            if line == "META_START":
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
-            elif line == "COVARIANCE_START":
+        if line == "META_START" and section is not Section.META:
+            if covdata is not None:
+                err(idx, "Incomplete covariance")
+            if _compact and segments:
+                # Don't keep partial batches of strings for every segment.
+                segments[-1]["data"].flush_dates()
+                segments[-1]["cov"].flush_dates()
+            section = Section.META
+            metadata: Dict[str, str] = {}
+            data: Any = _KvnData(metadata) if _compact else []
+            cov: Any = _KvnData(metadata) if _compact else []
+            segments.append({"header": metadata, "data": data, "cov": cov})
+            continue
+
+        if section is Section.DATA:
+            if line == "COVARIANCE_START":
                 section = Section.COVARIANCE
                 continue
 
-            date, *raw_values = line.split()
+            raw_values = line.split()
+            date = raw_values.pop(0)
             if data_length is None:
                 data_length = len(raw_values)
                 if data_length not in (6, 9):
@@ -78,28 +150,23 @@ def parse_kvn_oem(
             elif len(raw_values) != data_length:
                 err(idx, "Data contains mix of data lengths.")
             try:
-                values = tuple(float(entry) for entry in raw_values)
-            except Exception:
+                values = list(map(float, raw_values))
+            except ValueError:
                 err(idx, "Malformed data entry")
-            segments[-1]["data"].append((date, *values))
+            if _compact:
+                data.append(date, values)
+            else:
+                data.append((date, *values))
 
-        elif section == Section.COVARIANCE:
+        elif section is Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
                 continue
-            elif line == "META_START":
-                if covdata is not None:
-                    err(idx, "Incomplete covariance")
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
 
             if not covdata:
-                covdata = {
-                    "frame": segments[-1]["header"]["REF_FRAME"],
-                    "data": (),
-                }
+                covdata = {"frame": metadata["REF_FRAME"]}
+                cov_values: List[float] = []
                 in_header = True
 
             if "=" in line:
@@ -120,35 +187,27 @@ def parse_kvn_oem(
                 if in_header:
                     in_header = False
                     cov_data_line = 1
-                    covdata["data"] = covdata["data"] + (float(line),)
+                    cov_values.append(float(line))
                 else:
                     cov_data_line += 1
                     raw_values = line.split()
                     if len(raw_values) != cov_data_line:
                         err(idx, "Malformed covariance shape")
                     try:
-                        covdata["data"] = covdata["data"] + tuple(
-                            float(entry) for entry in raw_values
-                        )
+                        cov_values.extend(map(float, raw_values))
                     except ValueError:
                         err(idx, "Malformed covariance data")
 
                     if cov_data_line == 6:
-                        segments[-1]["cov"].append(
-                            (
-                                covdata["epoch"],
-                                covdata["frame"],
-                                *covdata["data"],
+                        if _compact:
+                            cov.append(covdata["epoch"], cov_values, covdata["frame"])
+                        else:
+                            cov.append(
+                                (covdata["epoch"], covdata["frame"], *cov_values)
                             )
-                        )
                         covdata = None
 
-        elif section == Section.HEADER:
-            if line == "META_START":
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
-
+        elif section is Section.HEADER:
             match = re.match(KEY_VAL, line)
             if match:
                 if match.group(1) in header:
@@ -157,7 +216,7 @@ def parse_kvn_oem(
             else:
                 err(idx, "Invalid header entry")
 
-        elif section == Section.META:
+        elif section is Section.META:
             if line == "META_STOP":
                 section = Section.DATA
                 data_length = None
@@ -165,9 +224,9 @@ def parse_kvn_oem(
 
             match = re.match(KEY_VAL, line)
             if match:
-                if match.group(1) in segments[-1]["header"]:
+                if match.group(1) in metadata:
                     err(idx, f"Duplicate entry: {match.group(1)}")
-                segments[-1]["header"][match.group(1)] = match.group(2)
+                metadata[match.group(1)] = match.group(2)
             else:
                 err(idx, "Invalid meta entry")
 

@@ -35,6 +35,17 @@ class ConstrainMetadataUseableTime(Constraint):
     versions = ["*"]
 
     def func(self, metadata: "MetaDataSection") -> None:
+        # The data bounds were just checked. Most files omit the useable
+        # bounds or repeat those same timestamps verbatim.
+        fields = metadata._fields
+        if all(
+            key not in fields or fields[key] == fields[bound]
+            for key, bound in (
+                ("USEABLE_START_TIME", "START_TIME"),
+                ("USEABLE_STOP_TIME", "STOP_TIME"),
+            )
+        ):
+            return
         start = metadata.useable_start_time
         stop = metadata.useable_stop_time
         require(
