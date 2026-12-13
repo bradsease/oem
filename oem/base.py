@@ -45,8 +45,13 @@ class KeyValueSection(object):
         self._validate_fields(fields)
         self._fields = fields
 
+    def _ordered_fields(self) -> Iterator[Tuple[str, str]]:
+        for key in self._field_spec:
+            if key in self._fields:
+                yield key, self._fields[key]
+
     def _format_fields(self) -> List[str]:
-        return [f"{key} = {value}" for key, value in self._fields.items()]
+        return [f"{key} = {value}" for key, value in self._ordered_fields()]
 
     def __getitem__(self, key: str) -> Any:
         return self._field_spec[key].parser(self._fields[key], self)

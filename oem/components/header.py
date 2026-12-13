@@ -72,14 +72,10 @@ class HeaderSection(KeyValueSection):
         return cls(segment)
 
     def _to_string(self) -> str:
-        lines = f"CCSDS_OEM_VERS = {self.version}\n"
-        lines += "\n".join(
-            [entry for entry in self._format_fields() if "CCSDS_OEM_VERS" not in entry]
-        )
-        return lines + "\n"
+        return "\n".join(self._format_fields()) + "\n"
 
     def _to_xml(self, parent: Any) -> None:
-        for key, value in self._fields.items():
+        for key, value in self._ordered_fields():
             if key != "CCSDS_OEM_VERS":
                 SubElement(parent, key).text = value
 
