@@ -12,7 +12,7 @@ from oem.compare import SegmentCompare
 from oem.components.metadata import MetaDataSection
 from oem.components.types import Covariance, State
 from oem.interp import EphemerisInterpolator
-from oem.parsers import COV_XML_KEYS, _KvnRows
+from oem.parsers import COV_XML_KEYS, _PackedRows
 from oem.tools import (
     _bulk_parse_epochs,
     _require_increasing_epochs,
@@ -49,7 +49,7 @@ class ConstrainEphemerisSegmentStateVectors(Constraint):
 
 
 def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
-    if isinstance(raw_data_rows, _KvnRows):
+    if isinstance(raw_data_rows, _PackedRows):
         columns = raw_data_rows.columns()
         _require_increasing_epochs(columns[0])
         return columns
@@ -64,7 +64,7 @@ def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
 
 
 def _process_covariances(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
-    if isinstance(raw_data_rows, _KvnRows):
+    if isinstance(raw_data_rows, _PackedRows):
         return raw_data_rows.columns()
     if len(raw_data_rows) == 0:
         raise ValueError("Empty covariance section.")
