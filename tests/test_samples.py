@@ -56,11 +56,27 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
-def test_kvn_epoch_batch_boundaries(tmp_path):
-    header = (SAMPLE_DIR / "real" / "LEO_60s.oem").read_text().split("META_STOP")[0]
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_epoch_batch_boundaries(tmp_path, file_format):
+    sample = SAMPLE_DIR / "real" / "LEO_60s.oem"
     path = tmp_path / "large.oem"
-    rows = [f"2020-153T12:00:00.{i:09d} {i} 2 3 4 5 6 7 8 9\n" for i in range(8193)]
-    path.write_text(header + "META_STOP\n" + "".join(rows))
+    if file_format == "xml":
+        OrbitEphemerisMessage.convert(sample, path, "xml")
+        header, _, data = path.read_text().partition("<data>")
+        header += "<data>"
+        footer = "</data>" + data.split("</data>")[1]
+        row = (
+            "<stateVector><EPOCH>2020-153T12:00:00.{i:09d}</EPOCH>"
+            "<Y>2</Y><X>{i}</X><Z>3</Z><X_DOT>4</X_DOT><Y_DOT>5</Y_DOT>"
+            "<Z_DOT>6</Z_DOT><X_DDOT>7</X_DDOT><Y_DDOT>8</Y_DDOT>"
+            "<Z_DDOT>9</Z_DDOT></stateVector>\n"
+        )
+    else:
+        header = sample.read_text().split("META_STOP")[0] + "META_STOP\n"
+        footer = ""
+        row = "2020-153T12:00:00.{i:09d} {i} 2 3 4 5 6 7 8 9\n"
+    rows = [row.format(i=i) for i in range(8193)]
+    path.write_text(header + "".join(rows) + footer)
     states = OrbitEphemerisMessage.open(path).states
     assert len(states) == len(rows)
     for i in (4095, 4096, 8192):
@@ -68,7 +84,7 @@ def test_kvn_epoch_batch_boundaries(tmp_path):
         np.testing.assert_array_equal(states[i].vector, [i, 2, 3, 4, 5, 6, 7, 8, 9])
 
     rows[4096] = rows[4095]
-    path.write_text(header + "META_STOP\n" + "".join(rows))
+    path.write_text(header + "".join(rows) + footer)
     with pytest.raises(ValueError, match="Malformed data section"):
         OrbitEphemerisMessage.open(path)
 

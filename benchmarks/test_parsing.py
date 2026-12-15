@@ -25,6 +25,22 @@ def test_open_large_kvn(benchmark, tmp_path):
     benchmark(OrbitEphemerisMessage.open, source)
 
 
+def test_open_large_xml(benchmark, tmp_path):
+    sample = Path(__file__).parents[1] / "tests" / "samples" / "real" / "LEO_60s.oem"
+    source = tmp_path / "large.xml"
+    OrbitEphemerisMessage.convert(sample, source, "xml")
+    header, data = source.read_text().split("<data>")
+    data, footer = data.split("</data>")
+    vectors = [row.split("</EPOCH>")[1] for row in data.split("<stateVector>")[1:]]
+    with source.open("w") as stream:
+        stream.write(header + "<data>\n")
+        for i in range(100_000):
+            stream.write(f"<stateVector><EPOCH>2020-06-01T12:00:00.{i:06d}</EPOCH>")
+            stream.write(vectors[i % len(vectors)])
+        stream.write("</data>" + footer)
+    benchmark(OrbitEphemerisMessage.open, source)
+
+
 def test_open_kvn_with_covariance(benchmark):
     """Measure KVN loading with two complete covariance matrices."""
     source = (

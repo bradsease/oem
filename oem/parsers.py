@@ -1,11 +1,11 @@
 import re
 from array import array
 from enum import Enum
-from typing import Any, Dict, List, Set, TextIO, Tuple
+from typing import Any, Dict, Iterator, List, TextIO, Tuple
 
 import numpy as np
 from astropy.time import Time
-from defusedxml.ElementTree import parse
+from defusedxml.ElementTree import iterparse
 
 from oem.tools import _bulk_parse_epochs
 
@@ -46,7 +46,7 @@ def err(line_number: int, message: str) -> None:
     raise ValueError(f"Error on line {line_number + 2}: {message}")
 
 
-class _KvnRows:
+class _PackedRows:
     """Collect numeric rows in one buffer and parse timestamps in batches."""
 
     def __init__(self, metadata: Dict[str, str], section: str) -> None:
@@ -60,7 +60,7 @@ class _KvnRows:
         return bool(self.values)
 
     def append(self, row: Tuple[Any, ...]) -> None:
-        """Accept a completed covariance row from the triangular matrix parser."""
+        """Accept a completed covariance row."""
         date, frame, *values = row
         self.frames.append(frame)
         self.add_vector(date, values)
@@ -226,8 +226,8 @@ def parse_kvn_oem(
                         segments[-2]["data"].flush()
                         segments[-2]["cov"].flush()
                     segment = segments[-1]
-                    segment["data"] = _KvnRows(segment["header"], "data")
-                    segment["cov"] = _KvnRows(segment["header"], "covariance")
+                    segment["data"] = _PackedRows(segment["header"], "data")
+                    segment["cov"] = _PackedRows(segment["header"], "covariance")
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -244,89 +244,104 @@ def parse_kvn_oem(
     return header, segments
 
 
-def _check_xml_duplicates(section: Any) -> None:
-    """Check singleton fields after XML namespace normalization."""
-    seen: Set[str] = set()
+def _xml_fields(section: Any) -> Dict[str, str]:
+    """Collect singleton fields after XML namespace normalization."""
+    fields = {}
     for entry in section:
-        if entry.tag == "COMMENT":
+        key = entry.tag.rpartition("}")[-1]
+        if key == "COMMENT":
             continue
-        if entry.tag in seen:
-            raise ValueError(f"Duplicate field in {section.tag}: {entry.tag}")
-        seen.add(entry.tag)
+        if key in fields:
+            tag = section.tag.rpartition("}")[-1]
+            raise ValueError(f"Duplicate field in {tag}: {key}")
+        fields[key] = entry.text
+    return fields
 
 
-def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
-    parts = parse(ephem_file).getroot()
+def _parse_xml_data(
+    events: Iterator[Tuple[str, Any]],
+    parent: Any,
+    metadata: Dict[str, str],
+    compact: bool,
+) -> Dict[str, Any]:
+    data: Any = _PackedRows(metadata, "data") if compact else []
+    cov: Any = _PackedRows(metadata, "covariance") if compact else []
+    keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
+    acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
 
-    for element in parts.iter():
-        element.tag = element.tag.rpartition("}")[-1]
-
-    _check_xml_duplicates(parts[0])
-    header = {
-        entry.tag.rpartition("}")[-1]: entry.text
-        for entry in parts[0]
-        if entry.tag.rpartition("}")[-1] != "COMMENT"
-    }
-    header["CCSDS_OEM_VERS"] = parts.attrib["version"]
-
-    segments: List[Dict[str, Any]] = []
-    for raw_segment in parts[1]:
-        raw_metadata, raw_data = raw_segment
-
-        _check_xml_duplicates(raw_metadata)
-        for entry in raw_data:
-            if entry.tag in ("stateVector", "covarianceMatrix"):
-                _check_xml_duplicates(entry)
-
-        segment: Dict[str, Any] = {}
-        segment["header"] = {
-            entry.tag.rpartition("}")[-1]: entry.text
-            for entry in raw_metadata
-            if entry.tag.rpartition("}")[-1] != "COMMENT"
-        }
-
-        keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
-        acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
-        acceleration_counts = {
-            sum(entry.find(key) is not None for key in acceleration_keys)
-            for entry in raw_data
-            if entry.tag == "stateVector"
-        }
-        if acceleration_counts not in ({0}, {3}):
-            raise ValueError(
-                "Malformed data section: incomplete or inconsistent acceleration vectors"
-            )
-        if acceleration_counts == {3}:
-            keys += acceleration_keys
-        try:
-            segment["data"] = tuple(
-                (entry.find("EPOCH").text,)
-                + tuple(float(entry.find(key).text) for key in keys)
-                for entry in raw_data
-                if entry.tag.rpartition("}")[-1] == "stateVector"
-            )
-        except Exception:
-            raise ValueError("Malformed data section")
-
-        ref_frame = raw_metadata.find("REF_FRAME")
-
-        def cov_ref_frame(entry: Any) -> str:
-            entry_ref_frame = entry.find("COV_REF_FRAME")
-            return (entry_ref_frame if entry_ref_frame is not None else ref_frame).text
-
-        try:
-            segment["cov"] = tuple(
-                (
-                    entry.find("EPOCH").text,
-                    cov_ref_frame(entry),
-                    *(float(entry.find(key).text) for key in COV_XML_KEYS),
+    depth = 0
+    for event, entry in events:
+        if event == "start":
+            depth += 1
+            continue
+        if entry is parent:
+            break
+        depth -= 1
+        if depth:
+            continue
+        # Clearing a record alone leaves an empty element per row in the tree.
+        parent.remove(entry)
+        tag = entry.tag.rpartition("}")[-1]
+        if tag not in ("stateVector", "covarianceMatrix"):
+            continue
+        fields = _xml_fields(entry)
+        date = fields.get("EPOCH")
+        if not date:
+            section = "data" if tag == "stateVector" else "covariance"
+            raise ValueError(f"Malformed {section} section")
+        if tag == "stateVector":
+            count = len(fields.keys() & acceleration_keys)
+            if not data and count == 3:
+                keys += acceleration_keys
+            if len(keys) != 6 + count:
+                raise ValueError(
+                    "Malformed data section: incomplete or inconsistent acceleration vectors"
                 )
-                for entry in raw_data
-                if entry.tag.rpartition("}")[-1] == "covarianceMatrix"
-            )
-        except Exception:
-            raise ValueError("Malformed covariance section")
+            try:
+                values = [float(fields[key]) for key in keys]
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Malformed data section")
+            if compact:
+                data.add_vector(date, values)
+            else:
+                data.append((date, *values))
+        else:
+            frame = fields.get("COV_REF_FRAME", metadata.get("REF_FRAME"))
+            try:
+                cov.append((date, frame, *(float(fields[key]) for key in COV_XML_KEYS)))
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Malformed covariance section")
 
-        segments.append(segment)
+    if not data:
+        raise ValueError("Malformed data section")
+    if compact:
+        data.flush()
+        cov.flush()
+    else:
+        data, cov = tuple(data), tuple(cov)
+    return {"header": metadata, "data": data, "cov": cov}
 
+
+def parse_xml_oem(
+    ephem_file: TextIO, *, _compact: bool = False
+) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
+    segments = []
+    metadata = None
+    events = iterparse(ephem_file, events=("start", "end"))
+    for event, entry in events:
+        tag = entry.tag.rpartition("}")[-1]
+        if event == "end" and tag == "metadata":
+            metadata = _xml_fields(entry)
+        elif event == "start" and tag == "data":
+            if metadata is None:
+                raise ValueError("Missing segment metadata")
+            segments.append(_parse_xml_data(events, entry, metadata, _compact))
+            metadata = None
+        elif event == "end" and tag == "segment":
+            children = [child.tag.rpartition("}")[-1] for child in entry]
+            if children != ["metadata", "data"]:
+                raise ValueError("Malformed segment")
+
+    header = _xml_fields(events.root[0])
+    header["CCSDS_OEM_VERS"] = events.root.attrib["version"]
     return header, segments
