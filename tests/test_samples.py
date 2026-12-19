@@ -56,6 +56,50 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
+@pytest.mark.parametrize(
+    "prefix, separator, version_suffix",
+    (
+        ("", "=", ""),
+        ("", " =", ""),
+        ("", "= ", ""),
+        ("\n   \n", " = ", ""),
+        ("  ", " = ", ""),
+        ("", " = ", "  "),
+    ),
+)
+def test_kvn_assignment_whitespace(prefix, separator, version_suffix, tmp_path):
+    sample = SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem"
+    expected = OrbitEphemerisMessage.open(sample)
+    lines = sample.read_text().splitlines()
+    for index, line in enumerate(lines):
+        if "=" in line:
+            key, value = line.split("=", 1)
+            lines[index] = key.rstrip() + separator + value.lstrip()
+    lines[0] += version_suffix
+    source = tmp_path / "whitespace.oem"
+    source.write_text(prefix + "\n".join(lines) + "\n")
+
+    assert OrbitEphemerisMessage.open(source) == expected
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == expected
+
+
+def test_kvn_requires_version_on_first_nonblank_line(tmp_path):
+    source = tmp_path / "misplaced-version.oem"
+    source.write_text("\n\nCOMMENT before version\nCCSDS_OEM_VERS = 2.0\n")
+    with pytest.raises(ValueError, match="Error on line 3: OEM file must start"):
+        OrbitEphemerisMessage.open(source)
+
+
+@pytest.mark.parametrize("entry", ("BAD KEY=value", "ORIGINATOR=   "))
+def test_kvn_invalid_assignment_after_leading_blanks(entry, tmp_path):
+    source = tmp_path / "invalid.oem"
+    source.write_text(f"\n\nCCSDS_OEM_VERS = 2.0\n{entry}\n")
+    with pytest.raises(ValueError, match="Error on line 4: Invalid header entry"):
+        OrbitEphemerisMessage.open(source)
+
+
 def _kvn_covariance_text(row_count, complete_first, ending):
     source = (SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem").read_text()
     preamble, covariance = source.split("COVARIANCE_START\n")
