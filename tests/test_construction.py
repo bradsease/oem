@@ -67,6 +67,37 @@ def test_from_states_infers_segment_fields():
     assert metadata["INTERPOLATION_DEGREE"] == 1
 
 
+@pytest.mark.parametrize("known_index", [0, 1])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_from_states_preserves_frame_epoch(known_index, explicit):
+    states = _states()
+    epoch = Time("2000-01-01T12:00:00", scale="tt")
+    states[known_index].frame_epoch = epoch
+    fields = {"ref_frame_epoch": epoch.tai} if explicit else {}
+
+    message = _from_states(states, **fields)
+
+    assert message.segments[0].metadata["REF_FRAME_EPOCH"].isclose(epoch)
+    assert all(state.frame_epoch.isclose(epoch) for state in message.states)
+    rebuilt = _from_states(message.states)
+    assert rebuilt.segments[0].metadata["REF_FRAME_EPOCH"].isclose(epoch)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_from_states_rejects_conflicting_frame_epochs(explicit):
+    states = _states()
+    states[0].frame_epoch = Time("2000-01-01T12:00:00", scale="tt")
+    other_epoch = Time("2025-01-01T12:00:00", scale="tt")
+    if explicit:
+        fields = {"ref_frame_epoch": other_epoch}
+    else:
+        states[1].frame_epoch = other_epoch
+        fields = {}
+
+    with pytest.raises(ValueError, match="State frame epochs must match"):
+        _from_states(states, **fields)
+
+
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
 def test_from_states_round_trip_with_covariance(tmp_path, file_format):
     states = _states()

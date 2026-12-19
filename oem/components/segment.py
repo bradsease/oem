@@ -107,6 +107,11 @@ class EphemerisSegment(object):
             velocity,
             acceleration=acceleration,
             version=self.version,
+            frame_epoch=(
+                self.metadata["REF_FRAME_EPOCH"]
+                if "REF_FRAME_EPOCH" in self.metadata
+                else None
+            ),
         )
 
     def __contains__(self, epoch: Time) -> bool:
