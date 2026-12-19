@@ -9,9 +9,24 @@ from oem.components import State
 from oem.interp import lagrange
 
 
-@pytest.fixture(params=("uniform-7", "uniform-21", "irregular-7"))
+@pytest.fixture(
+    params=(
+        "uniform-5",
+        "irregular-5",
+        "reversed-irregular-5",
+        "uniform-7",
+        "uniform-21",
+        "irregular-7",
+    )
+)
 def lagrange_message(request):
-    if request.param == "irregular-7":
+    if request.param == "irregular-5":
+        offsets = [0, 3600, 3601, 3602, 3603, 3604]
+        degree = 5
+    elif request.param == "reversed-irregular-5":
+        offsets = [0, 1, 2, 3, 4, 3604]
+        degree = 5
+    elif request.param == "irregular-7":
         offsets = [0, *range(14400, 14407)]
         degree = 7
     else:
@@ -47,6 +62,11 @@ def lagrange_message(request):
                     ]
                 )
             )
+            if degree == 5:
+                origin = Time("2025-01-01T00:00:00", scale="utc")
+                elapsed = float((epoch - origin).sec)
+                position = np.array([7000, 7.5 * elapsed, 0])
+                velocity = np.array([0, 7.5, 0])
             states.append(
                 State(
                     epoch,
@@ -57,13 +77,17 @@ def lagrange_message(request):
                     acceleration=-(omega**2) * position if has_accel else None,
                 )
             )
+        interpolation = (
+            {}
+            if degree == 5
+            else dict(interpolation="LAGRANGE", interpolation_degree=degree)
+        )
         return OrbitEphemerisMessage.from_states(
             states,
             object_name="SYNTHETIC",
             object_id="2025-001A",
             originator="TEST",
-            interpolation="LAGRANGE",
-            interpolation_degree=degree,
+            **interpolation,
         )
 
     return create
@@ -125,11 +149,15 @@ def test_lagrange_off_grid_matches_high_precision_reference(stored_source):
         epochs[-1] - TimeDelta(before_stop, format="sec")
         for before_stop in (0.01, 0.5, 0.99)
     ]
-    # Also check away from the knots, in each uniformly spaced part of the arc.
+    # Include the long gaps, where barycentric sums can nearly cancel.
     queries.extend(
-        first + (second - first) / 2
+        first + (second - first) / 2 for first, second in zip(epochs, epochs[1:])
+    )
+    queries.extend(
+        first + (second - first) * fraction
         for first, second in zip(epochs, epochs[1:])
-        if (second - first).sec < 1000
+        if (second - first).sec > 1000
+        for fraction in (0.25, 0.75)
     )
     for epoch in queries:
         expected = _reference(stored_source, epoch)
@@ -146,12 +174,14 @@ def test_lagrange_off_grid_matches_high_precision_reference(stored_source):
 
 @pytest.mark.parametrize("in_place", (False, True))
 @pytest.mark.parametrize("use_segment", (False, True))
-def test_lagrange_steps_and_resample(stored_source, in_place, use_segment):
+@pytest.mark.parametrize("wide_gap", (False, True))
+def test_lagrange_steps_and_resample(stored_source, in_place, use_segment, wide_gap):
     source = stored_source.segments[0] if use_segment else stored_source
-    step = float((source.span[1] - source.span[0]).sec) - 0.5
+    duration = float((source.span[1] - source.span[0]).sec)
+    step = duration / 4 if wide_gap else duration - 0.5
     stepped = list(source.steps(step))
     expected = [_reference(stored_source, state.epoch) for state in stepped]
-    assert len(stepped) == 3
+    assert len(stepped) == (5 if wide_gap else 3)
     resampled = source.resample(step, in_place=in_place)
     for actual_states in (stepped, list(resampled.states)):
         assert len(actual_states) == len(expected)
@@ -173,6 +203,22 @@ def test_lagrange_scaled_nodes(scale, vector):
     if vector:
         expected = [expected, -2 * expected]
     np.testing.assert_allclose(polynomial(0.25 * scale), expected, rtol=1e-14)
+
+
+@pytest.mark.parametrize("scale", (1e-100, 1, 1e100))
+@pytest.mark.parametrize("vector", (False, True))
+@pytest.mark.parametrize("reverse", (False, True))
+def test_lagrange_preserves_constants_in_wide_gap(scale, vector, reverse):
+    nodes = np.array([0, 3600, 3601, 3602, 3603, 3604], dtype=float)
+    query = 900
+    if reverse:
+        nodes = 3604 - nodes[::-1]
+        query = 3604 - query
+    expected = np.array([7000, 7.5, 0]) if vector else 7000
+    values = np.repeat(np.asarray(expected)[None], len(nodes), axis=0)
+    polynomial = lagrange(nodes * scale, values)
+
+    np.testing.assert_array_equal(polynomial(query * scale), expected)
 
 
 def test_lagrange_single_node():
