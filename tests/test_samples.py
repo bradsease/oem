@@ -168,6 +168,70 @@ def test_convert_rejects_incomplete_kvn_covariance(ending, tmp_path):
     assert output.read_text() == "existing output"
 
 
+@pytest.mark.parametrize("field", ("EPOCH", "COV_REF_FRAME"))
+@pytest.mark.parametrize("conflicting", (False, True))
+@pytest.mark.parametrize("matrix_index", (0, 1))
+@pytest.mark.parametrize("frame_first", (False, True))
+def test_kvn_rejects_duplicate_covariance_headers(
+    field, conflicting, matrix_index, frame_first, tmp_path
+):
+    lines = _kvn_covariance_text(6, True, "stop").splitlines()
+    if frame_first:
+        indices = [i for i, line in enumerate(lines) if line.startswith("EPOCH")]
+        for index in indices:
+            lines[index], lines[index + 1] = lines[index + 1], lines[index]
+    index = [i for i, line in enumerate(lines) if line.startswith(field)][matrix_index]
+    duplicate = lines[index]
+    if conflicting:
+        value = "1996-12-20T00:00:00" if field == "EPOCH" else "RTN"
+        duplicate = f"{field} = {value}"
+    lines[index + 1 : index + 1] = ["", "COMMENT Between header fields", duplicate]
+    source = tmp_path / "duplicate.oem"
+    source.write_text("\n".join(lines) + "\n")
+    output = tmp_path / "converted.xml"
+    output.write_text("existing output")
+    error = f"Error on line {index + 4}: Duplicate covariance header: {field}"
+
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.open(source)
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.convert(source, output, "xml")
+
+    assert output.read_text() == "existing output"
+
+
+@pytest.mark.parametrize(
+    "frames",
+    (
+        (None, None),
+        ("EME2000", None),
+        (None, "RTN"),
+        ("EME2000", "RTN"),
+        ("RTN", "EME2000"),
+    ),
+)
+def test_kvn_covariance_header_fields_reset_for_each_matrix(frames, tmp_path):
+    sample = SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem"
+    expected = OrbitEphemerisMessage.open(sample).covariances
+    lines = sample.read_text().splitlines()
+    indices = [i for i, line in enumerate(lines) if line.startswith("COV_REF_FRAME")]
+    for index, frame in zip(indices, frames):
+        lines[index] = f"COV_REF_FRAME = {frame}" if frame else ""
+    source = tmp_path / "frames.oem"
+    source.write_text("\n".join(lines) + "\n")
+
+    actual = OrbitEphemerisMessage.open(source)
+    assert len(actual.covariances) == 2
+    for covariance, original, frame in zip(actual.covariances, expected, frames):
+        assert covariance.epoch == original.epoch
+        assert covariance.frame == (frame or "EME2000")
+        np.testing.assert_array_equal(covariance.matrix, original.matrix)
+
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == actual
+
+
 @pytest.mark.parametrize("number_format", ("scientific", "fixed_cm"))
 @pytest.mark.parametrize("file_path", _get_test_files(validity="valid"))
 def test_convert(file_path, number_format):
