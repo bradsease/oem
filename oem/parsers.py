@@ -102,6 +102,7 @@ def parse_kvn_oem(
                     "frame": segments[-1]["header"]["REF_FRAME"],
                     "data": (),
                 }
+                cov_headers: Set[str] = set()
                 in_header = True
 
             if "=" in line:
@@ -109,7 +110,9 @@ def parse_kvn_oem(
                     err(idx, "Malformed covariance")
                 match = re.match(KEY_VAL, line)
                 if match:
-                    # TODO: Prevent repeats
+                    if match.group(1) in cov_headers:
+                        err(idx, f"Duplicate covariance header: {match.group(1)}")
+                    cov_headers.add(match.group(1))
                     if match.group(1) == "EPOCH":
                         covdata["epoch"] = match.group(2)
                     elif match.group(1) == "COV_REF_FRAME":
