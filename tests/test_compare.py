@@ -232,6 +232,109 @@ def _linear_ephemeris(
     return OrbitEphemerisMessage.from_segments(segments, originator="TEST")
 
 
+@pytest.mark.parametrize("file_format", [None, "kvn", "xml"])
+@pytest.mark.parametrize(
+    "origin_scale,target_scale,compatible",
+    [
+        (None, None, True),
+        ("tt", "tt", True),
+        ("tt", "utc", True),
+        ("tt", "tai", True),
+        ("tt", "different", False),
+        ("tt", "nearby", False),
+        ("tt", None, False),
+        (None, "tt", False),
+    ],
+)
+def test_compare_reference_frame_epochs(
+    tmp_path, file_format, origin_scale, target_scale, compatible
+):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    frame_epoch = Time("2000-01-01T12:00:00", scale="tt", precision=6)
+    messages = []
+    for index, scale in enumerate((origin_scale, target_scale)):
+        fields = {}
+        if scale is not None:
+            if scale == "different":
+                epoch = Time("2025-01-01T12:00:00", scale="tt", precision=6)
+            elif scale == "nearby":
+                epoch = frame_epoch + TimeDelta(1e-6, format="sec")
+            else:
+                epoch = getattr(frame_epoch, scale)
+            fields = {"time_system": epoch.scale.upper(), "ref_frame_epoch": epoch}
+        message = OrbitEphemerisMessage.from_states(
+            [
+                State(
+                    start + TimeDelta(seconds, format="sec"),
+                    "TOD",
+                    "EARTH",
+                    [7000, 7.5 * seconds, 0],
+                    [0, 7.5, 0],
+                )
+                for seconds in (0, 100)
+            ],
+            object_name="TEST",
+            object_id="2025-001A",
+            originator="TEST",
+            **fields,
+        )
+        if file_format:
+            path = tmp_path / f"{index}.{file_format}"
+            message.save_as(path, file_format=file_format)
+            message = OrbitEphemerisMessage.open(path)
+        messages.append(message)
+        expected_epoch = message.segments[0].metadata
+        for state in (
+            message(start),
+            message.states[0],
+            next(message.steps(50)),
+            next(message.segments[0].states),
+        ):
+            if scale is None:
+                assert state.frame_epoch is None
+            else:
+                assert state.frame_epoch.isclose(expected_epoch["REF_FRAME_EPOCH"])
+            assert state == state.copy()
+
+    for origin, target in (messages, messages[::-1]):
+        comparison = target - origin
+        if compatible:
+            assert (target(start) - origin(start)).range == pytest.approx(0, abs=1e-8)
+            assert not comparison.is_empty
+            segment_comparison = target.segments[0] - origin.segments[0]
+            assert not segment_comparison.is_empty
+            for sampled in (comparison, segment_comparison):
+                assert sampled(start).range == pytest.approx(0, abs=1e-8)
+                for state in sampled.steps(50):
+                    assert state.range == pytest.approx(0, abs=1e-8)
+        else:
+            assert comparison.is_empty
+            assert list(comparison.steps(50)) == []
+            with pytest.raises(ValueError, match="frame epoch mismatch"):
+                target.segments[0] - origin.segments[0]
+            with pytest.raises(ValueError, match="frame epoch mismatch"):
+                target(start) - origin(start)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_multisegment_compare_skips_incompatible_frame_epochs(reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    spans = ((0, 100), (200, 300), (400, 500))
+    origin = _linear_ephemeris(start, spans)
+    target = _linear_ephemeris(start, spans, position_offset=(1, 0, 0))
+    origin.segments[1].metadata["REF_FRAME_EPOCH"] = "2000-01-01T12:00:00"
+    target.segments[1].metadata["REF_FRAME_EPOCH"] = "2025-01-01T12:00:00"
+
+    comparison = origin - target if reverse else target - origin
+
+    assert [segment.span for segment in comparison] == [
+        origin.segments[index].span for index in (0, 2)
+    ]
+    assert start + TimeDelta(250, format="sec") not in comparison
+    for state in comparison.steps(50):
+        np.testing.assert_allclose(state.position, [-1 if reverse else 1, 0, 0])
+
+
 @pytest.mark.parametrize(
     ("frame", "center"),
     (("GCRF", "EARTH"), ("ICRF", "MARS"), ("GCRF", "MARS")),

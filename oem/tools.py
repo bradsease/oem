@@ -30,6 +30,13 @@ class TimeSystemMetadata(Protocol):
     def __getitem__(self, key: str) -> str: ...
 
 
+def _frame_epochs_equal(origin: Optional[Time], target: Optional[Time]) -> bool:
+    if origin is None or target is None:
+        return origin is target
+    # Allow the roundoff from parsing equivalent instants in different scales.
+    return bool(origin.isclose(target))
+
+
 def parse_str(input_string: str, metadata: "KeyValueSection") -> str:
     """Parse string input.
 

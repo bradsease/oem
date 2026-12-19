@@ -12,6 +12,8 @@ Epochs and inferred bounds are converted to the selected Astropy-supported
 instants. State epochs must be strictly increasing. All states must share a
 center and reference frame, and any `center_name` or `ref_frame` override must
 match the states; no coordinate transformations are performed.
+When states declare a `frame_epoch`, it is used to infer `REF_FRAME_EPOCH`.
+All declared state frame epochs must match that metadata value.
 
 ```python
 from astropy.time import Time
