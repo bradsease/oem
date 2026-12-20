@@ -89,13 +89,12 @@ def parse_kvn_oem(
             if line == "COVARIANCE_STOP":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
+                section = Section.DATA
                 continue
             elif line == "META_START":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
+                err(idx, "Missing COVARIANCE_STOP before META_START")
 
             if not covdata:
                 covdata = {
@@ -178,6 +177,8 @@ def parse_kvn_oem(
 
     if covdata is not None:
         err(idx, "Incomplete covariance at end of file")
+    if section == Section.COVARIANCE:
+        err(idx, "Missing COVARIANCE_STOP at end of file")
 
     return header, segments
 
