@@ -295,7 +295,7 @@ def epoch_span_overlap(
     """
     max_start = max(span1[0], span2[0])
     min_end = min(span1[1], span2[1])
-    if max_start < min_end:
+    if max_start <= min_end:
         overlap_range = (max_start, min_end)
     else:
         overlap_range = None

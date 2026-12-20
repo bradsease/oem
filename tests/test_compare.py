@@ -389,7 +389,70 @@ def test_multisegment_compare_overlap_sampling_and_gaps(reverse):
                 segment(epoch)
 
 
-@pytest.mark.parametrize("target_span", ((100, 200), (200, 300)))
+@pytest.mark.parametrize("level", ("ephemeris", "segment"))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize(
+    "origin_bounds, target_bounds",
+    (
+        ((0, 60), (60, 120)),
+        ((60,), (60,)),
+        ((0, 120), (60,)),
+        ((0, 60), (60,)),
+        ((60, 120), (60,)),
+    ),
+    ids=(
+        "touching",
+        "singleton-self",
+        "singleton-interior",
+        "singleton-stop",
+        "singleton-start",
+    ),
+)
+def test_compare_keeps_single_epoch_overlap(
+    origin_bounds, target_bounds, reverse, level
+):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    boundary = Time("2025-01-01T00:01:00", scale="utc")
+    origin = _linear_ephemeris(start, (origin_bounds,))
+    target = (
+        origin
+        if origin_bounds == target_bounds
+        else _linear_ephemeris(start, (target_bounds,), (1, -2, 3))
+    )
+    if level == "segment":
+        origin, target = origin.segments[0], target.segments[0]
+    if reverse:
+        origin, target = target, origin
+
+    assert boundary in origin and boundary in target
+    expected = target(boundary) - origin(boundary)
+    comparison = target - origin
+
+    assert not comparison.is_empty
+    assert boundary in comparison
+    segment = comparison.segments[0] if level == "ephemeris" else comparison
+    if level == "ephemeris":
+        assert len(comparison.segments) == 1
+    assert segment.start_time == boundary
+    assert segment.stop_time == boundary
+    assert segment.span == (boundary, boundary)
+    np.testing.assert_array_equal(comparison(boundary).position, expected.position)
+    np.testing.assert_array_equal(comparison(boundary).velocity, expected.velocity)
+    assert comparison(boundary).range == expected.range
+
+    samples = list(comparison.steps(30))
+    assert len(samples) == 1
+    assert samples[0].epoch == boundary
+    np.testing.assert_array_equal(samples[0].position, expected.position)
+    np.testing.assert_array_equal(samples[0].velocity, expected.velocity)
+    for seconds in (-1, 1):
+        epoch = boundary + TimeDelta(seconds, format="sec")
+        assert epoch not in comparison
+        with pytest.raises(ValueError, match="not contained in"):
+            comparison(epoch)
+
+
+@pytest.mark.parametrize("target_span", ((101, 200), (200, 300)))
 def test_disjoint_compare_has_no_overlap(target_span):
     start = Time("2025-01-01T00:00:00", scale="utc")
     origin = _linear_ephemeris(start, ((0, 100),))
@@ -397,7 +460,6 @@ def test_disjoint_compare_has_no_overlap(target_span):
     compare = target - origin
     segment = target.segments[0] - origin.segments[0]
 
-    # Touching endpoints do not constitute an overlapping interval either.
     assert compare.is_empty
     assert compare.segments == []
     assert list(compare) == []
