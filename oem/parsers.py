@@ -1,6 +1,6 @@
 import re
 from enum import Enum
-from typing import Any, Dict, List, Set, TextIO, Tuple
+from typing import Any, BinaryIO, Dict, List, Set, TextIO, Tuple, Union
 
 from defusedxml.ElementTree import parse
 
@@ -193,7 +193,9 @@ def _check_xml_duplicates(section: Any) -> None:
         seen.add(entry.tag)
 
 
-def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
+def parse_xml_oem(
+    ephem_file: Union[TextIO, BinaryIO],
+) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     parts = parse(ephem_file).getroot()
 
     for element in parts.iter():

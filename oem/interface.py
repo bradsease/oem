@@ -250,7 +250,7 @@ class OrbitEphemerisMessage(object):
 
     @classmethod
     def _from_xml_oem(cls, file_path: Union[str, Path]) -> "OrbitEphemerisMessage":
-        with _open(file_path, "rt") as ephem_file:
+        with _open(file_path, "rb") as ephem_file:
             return cls._from_raw_data(parse_xml_oem(ephem_file))
 
     @classmethod
