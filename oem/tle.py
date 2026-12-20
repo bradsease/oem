@@ -15,11 +15,13 @@ from oem import OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
 from oem.tools import time_range
 
+_OEM_VERSION = "2.0"
+
 
 def _build_header() -> HeaderSection:
     return HeaderSection(
         {
-            "CCSDS_OEM_VERS": "2.0",
+            "CCSDS_OEM_VERS": _OEM_VERSION,
             "CREATION_DATE": Time.now().isot,
             "ORIGINATOR": "OEM-Python",
         }
@@ -45,7 +47,8 @@ def _build_metadata(
             "TIME_SYSTEM": "UTC",
             "START_TIME": start_epoch.isot,
             "STOP_TIME": stop_epoch.isot,
-        }
+        },
+        version=_OEM_VERSION,
     )
 
 
@@ -68,6 +71,7 @@ def _build_segment(
     return EphemerisSegment(
         _build_metadata(satrec, start_epoch, stop_epoch, frame, object_name, object_id),
         (epoch_range, *zip(*position), *zip(*velocity)),
+        version=_OEM_VERSION,
     )
 
 
