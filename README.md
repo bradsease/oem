@@ -62,7 +62,7 @@ for state in ephemeris.steps(60):
     pass
 ```
 
-The above example works for both single- and multi-segment OEMs, however the step sizes may vary at the boundary of the segments. To get consistent step sizes with multiple segments, use the segment interface directly.
+The above example works for both single- and multi-segment OEMs, however the step sizes may vary at the boundary of the segments. Use the nested loop to process samples one segment at a time.
 
 ```python
 for segment in ephemeris:
