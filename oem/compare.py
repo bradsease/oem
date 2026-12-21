@@ -65,11 +65,13 @@ class EphemerisCompare(object):
         ...     # Operate on StateCompare
         ...     pass
 
-        For multi-segment ephemerides, EphemerisCompare is iterable:
+        For multi-segment ephemerides, iterate over the segment comparisons and
+        sample each segment at the desired cadence:
 
         >>> for segment_compare in compare:
-        ...     for state_compare in segment_compare:
-        ...     pass
+        ...     for state_compare in segment_compare.steps(60):
+        ...         # Operate on StateCompare
+        ...         pass
     """
 
     def __init__(
