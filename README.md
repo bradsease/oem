@@ -49,6 +49,8 @@ for covariance in ephemeris.covariances:
 To sample a state at an arbitrary epoch, simply call the ephemeris with an astropy Time object
 
 ```python
+from astropy.time import Time
+
 epoch = Time("2020-01-01T00:00:00", scale="utc")
 sampled_state = ephemeris(epoch)
 ```
@@ -56,14 +58,14 @@ sampled_state = ephemeris(epoch)
 Note that this type of sampling is only supported if the time system of the target ephemeris is supported by astropy Time objects. The `.steps` method of both `OrbitEphemerisMessage` and `EphemerisSegment` objects enables iterable, equal-time sampling of ephemeris data. The following example samples an OEM at a 60-second interval.
 
 ```python
-for state in oem.steps(60)
+for state in ephemeris.steps(60):
     pass
 ```
 
-The above example works for both single- and multi-segment OEMs, however the step sizes may vary at the boundary of the segments. To get consistent step sizes with multiple segments, use the segment interface directly.
+The above example works for both single- and multi-segment OEMs, however the step sizes may vary at the boundary of the segments. Use the nested loop to process samples one segment at a time.
 
 ```python
-for segment in oem:
+for segment in ephemeris:
     for state in segment.steps(60):
         pass
 ```

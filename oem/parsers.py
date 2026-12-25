@@ -1,7 +1,7 @@
 import re
 from array import array
 from enum import Enum
-from typing import Any, Dict, Iterator, List, TextIO, Tuple
+from typing import Any, Dict, Iterator, List, Set, TextIO, Tuple
 
 import numpy as np
 from astropy.time import Time
@@ -12,9 +12,7 @@ from oem.tools import _bulk_parse_epochs
 Section = Enum("Section", ["HEADER", "META", "DATA", "COVARIANCE"])
 
 
-HS = r"(?:[ \t]|$)+"
-"""Arbitrary Horizontal spacing or EOL"""
-KEY_VAL = f"([A-Z_]+){HS}={HS}(.+)"
+KEY_VAL = r"([A-Z_]+)[ \t]*=[ \t]*(.+)"
 """Key-value pair"""
 
 COV_XML_KEYS = (
@@ -43,7 +41,7 @@ COV_XML_KEYS = (
 
 
 def err(line_number: int, message: str) -> None:
-    raise ValueError(f"Error on line {line_number + 2}: {message}")
+    raise ValueError(f"Error on line {line_number}: {message}")
 
 
 class _PackedRows:
@@ -98,7 +96,7 @@ class _PackedRows:
 
 
 def parse_kvn_oem(
-    ephem_file: TextIO, *, _compact: bool = False
+    ephem_file: TextIO,
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     section = Section.HEADER
     header: Dict[str, str] = {}
@@ -106,13 +104,17 @@ def parse_kvn_oem(
     covdata = None
     data_length = None
 
-    match = re.match(KEY_VAL, ephem_file.readline())
+    lines = enumerate(ephem_file, start=1)
+    first_number, first_line = next(
+        ((number, line) for number, line in lines if line.strip()), (1, "")
+    )
+    match = re.match(KEY_VAL, first_line.strip())
     if match:
         header[match.group(1)] = match.group(2)
     if "CCSDS_OEM_VERS" not in header:
-        err(line_number=0, message='OEM file must start with "CCSDS_OEM_VERS" keyword.')
+        err(first_number, 'OEM file must start with "CCSDS_OEM_VERS" keyword.')
 
-    for idx, line in enumerate(ephem_file):
+    for idx, line in lines:
         line = line.strip()
         if line == "" or line.startswith("COMMENT"):
             continue  # TODO: Preserve comments
@@ -120,7 +122,7 @@ def parse_kvn_oem(
         elif section == Section.DATA:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
             elif line == "COVARIANCE_START":
                 section = Section.COVARIANCE
@@ -138,28 +140,25 @@ def parse_kvn_oem(
                 values = [float(entry) for entry in raw_values]
             except ValueError:
                 err(idx, "Malformed data entry")
-            if _compact:
-                segments[-1]["data"].add_vector(date, values)
-            else:
-                segments[-1]["data"].append((date, *values))
+            segments[-1]["data"].add_vector(date, values)
 
         elif section == Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
+                section = Section.DATA
                 continue
             elif line == "META_START":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
+                err(idx, "Missing COVARIANCE_STOP before META_START")
 
             if not covdata:
                 covdata = {
                     "frame": segments[-1]["header"]["REF_FRAME"],
                     "data": (),
                 }
+                cov_headers: Set[str] = set()
                 in_header = True
 
             if "=" in line:
@@ -167,7 +166,9 @@ def parse_kvn_oem(
                     err(idx, "Malformed covariance")
                 match = re.match(KEY_VAL, line)
                 if match:
-                    # TODO: Prevent repeats
+                    if match.group(1) in cov_headers:
+                        err(idx, f"Duplicate covariance header: {match.group(1)}")
+                    cov_headers.add(match.group(1))
                     if match.group(1) == "EPOCH":
                         covdata["epoch"] = match.group(2)
                     elif match.group(1) == "COV_REF_FRAME":
@@ -206,7 +207,7 @@ def parse_kvn_oem(
         elif section == Section.HEADER:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -221,13 +222,12 @@ def parse_kvn_oem(
             if line == "META_STOP":
                 section = Section.DATA
                 data_length = None
-                if _compact:
-                    if len(segments) > 1:
-                        segments[-2]["data"].flush()
-                        segments[-2]["cov"].flush()
-                    segment = segments[-1]
-                    segment["data"] = _PackedRows(segment["header"], "data")
-                    segment["cov"] = _PackedRows(segment["header"], "covariance")
+                if len(segments) > 1:
+                    segments[-2]["data"].flush()
+                    segments[-2]["cov"].flush()
+                segment = segments[-1]
+                segment["data"] = _PackedRows(segment["header"], "data")
+                segment["cov"] = _PackedRows(segment["header"], "covariance")
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -240,6 +240,8 @@ def parse_kvn_oem(
 
     if covdata is not None:
         err(idx, "Incomplete covariance at end of file")
+    if section == Section.COVARIANCE:
+        err(idx, "Missing COVARIANCE_STOP at end of file")
 
     return header, segments
 
