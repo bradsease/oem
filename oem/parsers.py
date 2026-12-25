@@ -264,10 +264,9 @@ def _parse_xml_data(
     events: Iterator[Tuple[str, Any]],
     parent: Any,
     metadata: Dict[str, str],
-    compact: bool,
 ) -> Dict[str, Any]:
-    data: Any = _PackedRows(metadata, "data") if compact else []
-    cov: Any = _PackedRows(metadata, "covariance") if compact else []
+    data = _PackedRows(metadata, "data")
+    cov = _PackedRows(metadata, "covariance")
     keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
     acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
 
@@ -303,10 +302,7 @@ def _parse_xml_data(
                 values = [float(fields[key]) for key in keys]
             except (KeyError, TypeError, ValueError):
                 raise ValueError("Malformed data section")
-            if compact:
-                data.add_vector(date, values)
-            else:
-                data.append((date, *values))
+            data.add_vector(date, values)
         else:
             frame = fields.get("COV_REF_FRAME", metadata.get("REF_FRAME"))
             try:
@@ -316,17 +312,12 @@ def _parse_xml_data(
 
     if not data:
         raise ValueError("Malformed data section")
-    if compact:
-        data.flush()
-        cov.flush()
-    else:
-        data, cov = tuple(data), tuple(cov)
+    data.flush()
+    cov.flush()
     return {"header": metadata, "data": data, "cov": cov}
 
 
-def parse_xml_oem(
-    ephem_file: TextIO, *, _compact: bool = False
-) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
+def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     segments = []
     metadata = None
     events = iterparse(ephem_file, events=("start", "end"))
@@ -337,7 +328,7 @@ def parse_xml_oem(
         elif event == "start" and tag == "data":
             if metadata is None:
                 raise ValueError("Missing segment metadata")
-            segments.append(_parse_xml_data(events, entry, metadata, _compact))
+            segments.append(_parse_xml_data(events, entry, metadata))
             metadata = None
         elif event == "end" and tag == "segment":
             children = [child.tag.rpartition("}")[-1] for child in entry]
