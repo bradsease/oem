@@ -20,6 +20,7 @@ from typing import (
     overload,
 )
 
+import numpy as np
 from astropy.time import Time, TimeDelta
 
 if TYPE_CHECKING:
@@ -120,6 +121,8 @@ def _bulk_parse_epochs(epochs: Sequence[str], metadata: TimeSystemMetadata) -> T
     if fmt != "isot":
         epochs = tuple(_coerce_epoch_yday(epoch) for epoch in epochs)
 
+    # Pass ASCII directly to Astropy's fast parser.
+    epochs = np.asarray(epochs, dtype="S")
     return Time(epochs, format=fmt, scale=time_system, precision=6)
 
 

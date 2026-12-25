@@ -87,9 +87,11 @@ def test_xml_encoding(
 
 
 def test_xml_parser_accepts_text_and_binary_streams(xml_message):
-    text, _ = xml_message
+    text, expected = xml_message
 
-    assert parse_xml_oem(BytesIO(text.encode("utf-8"))) == parse_xml_oem(StringIO(text))
+    for stream in (BytesIO(text.encode("utf-8")), StringIO(text)):
+        actual = OrbitEphemerisMessage._from_raw_data(parse_xml_oem(stream))
+        assert actual == expected
 
 
 @pytest.mark.parametrize(

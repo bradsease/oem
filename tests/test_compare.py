@@ -499,3 +499,21 @@ def test_ephemeris_compare_all_incompatible(field, value, target_span, reverse):
     assert start not in comparison
     with pytest.raises(ValueError, match="not contained in EphemerisCompare"):
         comparison(start)
+
+def test_iterate_comparison_samples_by_segment():
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    ephemeris = _linear_ephemeris(start, ((0, 120), (180, 300)))
+    compare = ephemeris - ephemeris
+
+    samples = []
+    for segment_compare in compare:
+        segment_samples = []
+        for state_compare in segment_compare.steps(60):
+            assert state_compare.range == 0
+            segment_samples.append((state_compare.epoch - start).sec)
+        samples.append(segment_samples)
+
+    np.testing.assert_allclose(
+        samples, ((0, 60, 120), (180, 240, 300)), rtol=0, atol=1e-8
+    )
+

@@ -1,8 +1,13 @@
 import re
+from array import array
 from enum import Enum
-from typing import Any, BinaryIO, Dict, List, Set, TextIO, Tuple, Union
+from typing import Any, BinaryIO, Dict, Iterator, List, Set, TextIO, Tuple, Union
 
-from defusedxml.ElementTree import parse
+import numpy as np
+from astropy.time import Time
+from defusedxml.ElementTree import iterparse
+
+from oem.tools import _bulk_parse_epochs
 
 Section = Enum("Section", ["HEADER", "META", "DATA", "COVARIANCE"])
 
@@ -39,6 +44,57 @@ def err(line_number: int, message: str) -> None:
     raise ValueError(f"Error on line {line_number}: {message}")
 
 
+class _PackedRows:
+    """Collect numeric rows in one buffer and parse timestamps in batches."""
+
+    def __init__(self, metadata: Dict[str, str], section: str) -> None:
+        self.metadata, self.section = metadata, section
+        self.values = array("d")
+        self.frames: List[str] = []
+        self.dates: List[str] = []
+        self.batches: List[Time] = []
+
+    def __bool__(self) -> bool:
+        return bool(self.values)
+
+    def append(self, row: Tuple[Any, ...]) -> None:
+        """Accept a completed covariance row."""
+        date, frame, *values = row
+        self.frames.append(frame)
+        self.add_vector(date, values)
+
+    def add_vector(self, date: str, values: List[float]) -> None:
+        self.values.fromlist(values)
+        self.dates.append(date)
+        if len(self.dates) == 4096:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.dates:
+            try:
+                batch = _bulk_parse_epochs(self.dates, self.metadata)
+                if self.batches and batch.format != self.batches[0].format:
+                    raise ValueError("Mixed epoch formats")
+            except ValueError:
+                raise ValueError(f"Malformed {self.section} section.")
+            self.batches.append(batch)
+            self.dates.clear()
+
+    def columns(self) -> Tuple[Any, ...]:
+        self.flush()
+        if len(self.batches) > 1:
+            # A plain list makes NumPy unpack every Time scalar.
+            batches = np.empty(len(self.batches), dtype=object)
+            for i, batch in enumerate(self.batches):
+                batches[i] = batch
+            self.batches = [Time(batches, precision=6)]
+        epochs = self.batches[0]
+        columns = np.frombuffer(self.values).reshape(len(epochs), -1).T
+        if self.frames:
+            return (epochs, self.frames, *columns)
+        return (epochs, *columns)
+
+
 def parse_kvn_oem(
     ephem_file: TextIO,
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
@@ -66,13 +122,14 @@ def parse_kvn_oem(
         elif section == Section.DATA:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
             elif line == "COVARIANCE_START":
                 section = Section.COVARIANCE
                 continue
 
-            date, *raw_values = line.split()
+            raw_values = line.split()
+            date = raw_values.pop(0)
             if data_length is None:
                 data_length = len(raw_values)
                 if data_length not in (6, 9):
@@ -80,22 +137,21 @@ def parse_kvn_oem(
             elif len(raw_values) != data_length:
                 err(idx, "Data contains mix of data lengths.")
             try:
-                values = tuple(float(entry) for entry in raw_values)
-            except Exception:
+                values = [float(entry) for entry in raw_values]
+            except ValueError:
                 err(idx, "Malformed data entry")
-            segments[-1]["data"].append((date, *values))
+            segments[-1]["data"].add_vector(date, values)
 
         elif section == Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
+                section = Section.DATA
                 continue
             elif line == "META_START":
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
-                section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
-                continue
+                err(idx, "Missing COVARIANCE_STOP before META_START")
 
             if not covdata:
                 covdata = {
@@ -151,7 +207,7 @@ def parse_kvn_oem(
         elif section == Section.HEADER:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -166,6 +222,12 @@ def parse_kvn_oem(
             if line == "META_STOP":
                 section = Section.DATA
                 data_length = None
+                if len(segments) > 1:
+                    segments[-2]["data"].flush()
+                    segments[-2]["cov"].flush()
+                segment = segments[-1]
+                segment["data"] = _PackedRows(segment["header"], "data")
+                segment["cov"] = _PackedRows(segment["header"], "covariance")
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -178,95 +240,103 @@ def parse_kvn_oem(
 
     if covdata is not None:
         err(idx, "Incomplete covariance at end of file")
+    if section == Section.COVARIANCE:
+        err(idx, "Missing COVARIANCE_STOP at end of file")
 
     return header, segments
 
 
-def _check_xml_duplicates(section: Any) -> None:
-    """Check singleton fields after XML namespace normalization."""
-    seen: Set[str] = set()
+def _xml_fields(section: Any) -> Dict[str, str]:
+    """Collect singleton fields after XML namespace normalization."""
+    fields = {}
     for entry in section:
-        if entry.tag == "COMMENT":
+        key = entry.tag.rpartition("}")[-1]
+        if key == "COMMENT":
             continue
-        if entry.tag in seen:
-            raise ValueError(f"Duplicate field in {section.tag}: {entry.tag}")
-        seen.add(entry.tag)
+        if key in fields:
+            tag = section.tag.rpartition("}")[-1]
+            raise ValueError(f"Duplicate field in {tag}: {key}")
+        fields[key] = entry.text
+    return fields
+
+
+def _parse_xml_data(
+    events: Iterator[Tuple[str, Any]],
+    parent: Any,
+    metadata: Dict[str, str],
+) -> Dict[str, Any]:
+    data = _PackedRows(metadata, "data")
+    cov = _PackedRows(metadata, "covariance")
+    keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
+    acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
+
+    depth = 0
+    for event, entry in events:
+        if event == "start":
+            depth += 1
+            continue
+        if entry is parent:
+            break
+        depth -= 1
+        if depth:
+            continue
+        # Clearing a record alone leaves an empty element per row in the tree.
+        parent.remove(entry)
+        tag = entry.tag.rpartition("}")[-1]
+        if tag not in ("stateVector", "covarianceMatrix"):
+            continue
+        fields = _xml_fields(entry)
+        date = fields.get("EPOCH")
+        if not date:
+            section = "data" if tag == "stateVector" else "covariance"
+            raise ValueError(f"Malformed {section} section")
+        if tag == "stateVector":
+            count = len(fields.keys() & acceleration_keys)
+            if not data and count == 3:
+                keys += acceleration_keys
+            if len(keys) != 6 + count:
+                raise ValueError(
+                    "Malformed data section: incomplete or inconsistent acceleration vectors"
+                )
+            try:
+                values = [float(fields[key]) for key in keys]
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Malformed data section")
+            data.add_vector(date, values)
+        else:
+            frame = fields.get("COV_REF_FRAME", metadata.get("REF_FRAME"))
+            try:
+                cov.append((date, frame, *(float(fields[key]) for key in COV_XML_KEYS)))
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Malformed covariance section")
+
+    if not data:
+        raise ValueError("Malformed data section")
+    data.flush()
+    cov.flush()
+    return {"header": metadata, "data": data, "cov": cov}
 
 
 def parse_xml_oem(
     ephem_file: Union[TextIO, BinaryIO],
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
-    parts = parse(ephem_file).getroot()
+    segments = []
+    metadata = None
+    events = iterparse(ephem_file, events=("start", "end"))
+    for event, entry in events:
+        tag = entry.tag.rpartition("}")[-1]
+        if event == "end" and tag == "metadata":
+            metadata = _xml_fields(entry)
+        elif event == "start" and tag == "data":
+            if metadata is None:
+                raise ValueError("Missing segment metadata")
+            segments.append(_parse_xml_data(events, entry, metadata))
+            metadata = None
+        elif event == "end" and tag == "segment":
+            children = [child.tag.rpartition("}")[-1] for child in entry]
+            if children != ["metadata", "data"]:
+                raise ValueError("Malformed segment")
 
-    for element in parts.iter():
-        element.tag = element.tag.rpartition("}")[-1]
-
-    _check_xml_duplicates(parts[0])
-    header = {
-        entry.tag.rpartition("}")[-1]: entry.text
-        for entry in parts[0]
-        if entry.tag.rpartition("}")[-1] != "COMMENT"
-    }
-    header["CCSDS_OEM_VERS"] = parts.attrib["version"]
-
-    segments: List[Dict[str, Any]] = []
-    for raw_segment in parts[1]:
-        raw_metadata, raw_data = raw_segment
-
-        _check_xml_duplicates(raw_metadata)
-        for entry in raw_data:
-            if entry.tag in ("stateVector", "covarianceMatrix"):
-                _check_xml_duplicates(entry)
-
-        segment: Dict[str, Any] = {}
-        segment["header"] = {
-            entry.tag.rpartition("}")[-1]: entry.text
-            for entry in raw_metadata
-            if entry.tag.rpartition("}")[-1] != "COMMENT"
-        }
-
-        keys: Tuple[str, ...] = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
-        acceleration_keys = ("X_DDOT", "Y_DDOT", "Z_DDOT")
-        acceleration_counts = {
-            sum(entry.find(key) is not None for key in acceleration_keys)
-            for entry in raw_data
-            if entry.tag == "stateVector"
-        }
-        if acceleration_counts not in ({0}, {3}):
-            raise ValueError(
-                "Malformed data section: incomplete or inconsistent acceleration vectors"
-            )
-        if acceleration_counts == {3}:
-            keys += acceleration_keys
-        try:
-            segment["data"] = tuple(
-                (entry.find("EPOCH").text,)
-                + tuple(float(entry.find(key).text) for key in keys)
-                for entry in raw_data
-                if entry.tag.rpartition("}")[-1] == "stateVector"
-            )
-        except Exception:
-            raise ValueError("Malformed data section")
-
-        ref_frame = raw_metadata.find("REF_FRAME")
-
-        def cov_ref_frame(entry: Any) -> str:
-            entry_ref_frame = entry.find("COV_REF_FRAME")
-            return (entry_ref_frame if entry_ref_frame is not None else ref_frame).text
-
-        try:
-            segment["cov"] = tuple(
-                (
-                    entry.find("EPOCH").text,
-                    cov_ref_frame(entry),
-                    *(float(entry.find(key).text) for key in COV_XML_KEYS),
-                )
-                for entry in raw_data
-                if entry.tag.rpartition("}")[-1] == "covarianceMatrix"
-            )
-        except Exception:
-            raise ValueError("Malformed covariance section")
-
-        segments.append(segment)
-
+    header = _xml_fields(events.root[0])
+    header["CCSDS_OEM_VERS"] = events.root.attrib["version"]
     return header, segments

@@ -56,6 +56,39 @@ def test_invalid_samples(file_path):
         OrbitEphemerisMessage.open(file_path)
 
 
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_epoch_batch_boundaries(tmp_path, file_format):
+    sample = SAMPLE_DIR / "real" / "LEO_60s.oem"
+    path = tmp_path / "large.oem"
+    if file_format == "xml":
+        OrbitEphemerisMessage.convert(sample, path, "xml")
+        header, _, data = path.read_text().partition("<data>")
+        header += "<data>"
+        footer = "</data>" + data.split("</data>")[1]
+        row = (
+            "<stateVector><EPOCH>2020-153T12:00:00.{i:09d}</EPOCH>"
+            "<Y>2</Y><X>{i}</X><Z>3</Z><X_DOT>4</X_DOT><Y_DOT>5</Y_DOT>"
+            "<Z_DOT>6</Z_DOT><X_DDOT>7</X_DDOT><Y_DDOT>8</Y_DDOT>"
+            "<Z_DDOT>9</Z_DDOT></stateVector>\n"
+        )
+    else:
+        header = sample.read_text().split("META_STOP")[0] + "META_STOP\n"
+        footer = ""
+        row = "2020-153T12:00:00.{i:09d} {i} 2 3 4 5 6 7 8 9\n"
+    rows = [row.format(i=i) for i in range(8193)]
+    path.write_text(header + "".join(rows) + footer)
+    states = OrbitEphemerisMessage.open(path).states
+    assert len(states) == len(rows)
+    for i in (4095, 4096, 8192):
+        assert states[i].epoch == Time(f"2020-06-01T12:00:00.{i:09d}", scale="utc")
+        np.testing.assert_array_equal(states[i].vector, [i, 2, 3, 4, 5, 6, 7, 8, 9])
+
+    rows[4096] = rows[4095]
+    path.write_text(header + "".join(rows) + footer)
+    with pytest.raises(ValueError, match="Malformed data section"):
+        OrbitEphemerisMessage.open(path)
+
+
 @pytest.mark.parametrize(
     "prefix, separator, version_suffix",
     (
@@ -111,7 +144,9 @@ def _kvn_covariance_text(row_count, complete_first, ending):
     text += "\n".join(second.splitlines()[: 2 + row_count]) + "\n"
     # Blank lines and comments must not discard a pending covariance.
     text += "\nCOMMENT End of covariance data\n"
-    if ending == "metadata":
+    if ending == "closed_metadata":
+        text += "COVARIANCE_STOP\n"
+    if ending in ("metadata", "closed_metadata"):
         text += "META_START\n" + preamble.split("META_START\n")[1].replace(
             "1996-12-", "1997-01-"
         )
@@ -140,7 +175,7 @@ def test_open_rejects_incomplete_kvn_covariance(
         OrbitEphemerisMessage.open(source)
 
 
-@pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
+@pytest.mark.parametrize("ending", ("stop", "closed_metadata"))
 @pytest.mark.parametrize("complete_first", (False, True))
 def test_open_preserves_complete_kvn_covariances(complete_first, ending, tmp_path):
     source = tmp_path / "complete.oem"
@@ -151,8 +186,42 @@ def test_open_preserves_complete_kvn_covariances(complete_first, ending, tmp_pat
 
     actual = OrbitEphemerisMessage.open(source)
 
-    assert len(actual.segments) == (2 if ending == "metadata" else 1)
+    assert len(actual.segments) == (2 if ending == "closed_metadata" else 1)
     assert actual.covariances == (expected if complete_first else expected[1:])
+
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == actual
+
+
+@pytest.mark.parametrize("ending", ("eof", "metadata"))
+@pytest.mark.parametrize("matrix_count", (0, 1, 2))
+@pytest.mark.parametrize("compressed", (False, True))
+def test_kvn_rejects_unclosed_covariance_block(
+    ending, matrix_count, compressed, tmp_path
+):
+    text = _kvn_covariance_text(6, matrix_count == 2, ending)
+    if matrix_count == 0:
+        preamble, covariance = text.split("COVARIANCE_START\n")
+        text = preamble + "COVARIANCE_START\n\nCOMMENT Empty covariance block\n"
+        if ending == "metadata":
+            text += "META_START\n" + covariance.split("META_START\n")[1]
+    if ending == "metadata":
+        line_number = text[: text.rindex("META_START")].count("\n") + 1
+    else:
+        line_number = len(text.splitlines())
+    source = tmp_path / ("unclosed.oem.gz" if compressed else "unclosed.oem")
+    source.write_bytes(gzip.compress(text.encode()) if compressed else text.encode())
+    output = tmp_path / "converted.xml"
+    output.write_text("existing output")
+    error = f"Error on line {line_number}: Missing COVARIANCE_STOP"
+
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.open(source)
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.convert(source, output, "xml")
+
+    assert output.read_text() == "existing output"
 
 
 @pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
