@@ -12,9 +12,8 @@ from oem.compare import SegmentCompare
 from oem.components.metadata import MetaDataSection
 from oem.components.types import Covariance, State
 from oem.interp import EphemerisInterpolator
-from oem.parsers import COV_XML_KEYS, _KvnRows
+from oem.parsers import COV_XML_KEYS
 from oem.tools import (
-    _bulk_parse_epochs,
     _require_increasing_epochs,
     epoch_span_contains,
     format_epoch,
@@ -46,32 +45,6 @@ class ConstrainEphemerisSegmentStateVectors(Constraint):
             not ephemeris_segment.has_accel,
             "Acceleration is not supported in v1.0 OEMs",
         )
-
-
-def _process_states(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
-    if isinstance(raw_data_rows, _KvnRows):
-        columns = raw_data_rows.columns()
-        _require_increasing_epochs(columns[0])
-        return columns
-    if len(raw_data_rows) == 0:
-        raise ValueError("Empty data section.")
-
-    raw_data_columns = tuple(zip(*raw_data_rows))
-
-    epochs = _bulk_parse_epochs(raw_data_columns[0], metadata)
-    _require_increasing_epochs(epochs)
-    return (tuple(epochs), *raw_data_columns[1:])
-
-
-def _process_covariances(metadata: Any, raw_data_rows: Any) -> Tuple[Any, ...]:
-    if isinstance(raw_data_rows, _KvnRows):
-        return raw_data_rows.columns()
-    if len(raw_data_rows) == 0:
-        raise ValueError("Empty covariance section.")
-    raw_data_columns = tuple(zip(*raw_data_rows))
-    epochs = tuple(_bulk_parse_epochs(raw_data_columns[0], metadata))
-    frames = raw_data_columns[1]
-    return (epochs, frames, *raw_data_columns[2:])
 
 
 def _data_equal(left: Any, right: Any) -> bool:
@@ -152,13 +125,14 @@ class EphemerisSegment(object):
         metadata = MetaDataSection._from_raw_data(segment["header"], version)
 
         try:
-            state_data = _process_states(metadata, segment["data"])
+            state_data = segment["data"].columns()
+            _require_increasing_epochs(state_data[0])
         except Exception:
             raise ValueError("Malformed data section.")
 
         if segment.get("cov"):
             try:
-                cov_data = _process_covariances(metadata, segment["cov"])
+                cov_data = segment["cov"].columns()
             except Exception:
                 raise ValueError("Malformed covariance section.")
         else:
