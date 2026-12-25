@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "setupWorktree": [
+    "if command -v codegraph >/dev/null 2>&1; then codegraph init --local-only --yes; else echo 'CodeGraph is not installed; skipping index setup.'; fi"
+  ],
+  "setupWorktreeWait": true
+}
