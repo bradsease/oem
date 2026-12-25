@@ -98,7 +98,7 @@ class _KvnRows:
 
 
 def parse_kvn_oem(
-    ephem_file: TextIO, *, _compact: bool = False
+    ephem_file: TextIO,
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     section = Section.HEADER
     header: Dict[str, str] = {}
@@ -120,7 +120,7 @@ def parse_kvn_oem(
         elif section == Section.DATA:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
             elif line == "COVARIANCE_START":
                 section = Section.COVARIANCE
@@ -138,10 +138,7 @@ def parse_kvn_oem(
                 values = [float(entry) for entry in raw_values]
             except ValueError:
                 err(idx, "Malformed data entry")
-            if _compact:
-                segments[-1]["data"].add_vector(date, values)
-            else:
-                segments[-1]["data"].append((date, *values))
+            segments[-1]["data"].add_vector(date, values)
 
         elif section == Section.COVARIANCE:
             if line == "COVARIANCE_STOP":
@@ -152,7 +149,7 @@ def parse_kvn_oem(
                 if covdata is not None:
                     err(idx, "Incomplete covariance")
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
 
             if not covdata:
@@ -206,7 +203,7 @@ def parse_kvn_oem(
         elif section == Section.HEADER:
             if line == "META_START":
                 section = Section.META
-                segments.append({"header": {}, "data": [], "cov": []})
+                segments.append({"header": {}})
                 continue
 
             match = re.match(KEY_VAL, line)
@@ -221,13 +218,12 @@ def parse_kvn_oem(
             if line == "META_STOP":
                 section = Section.DATA
                 data_length = None
-                if _compact:
-                    if len(segments) > 1:
-                        segments[-2]["data"].flush()
-                        segments[-2]["cov"].flush()
-                    segment = segments[-1]
-                    segment["data"] = _KvnRows(segment["header"], "data")
-                    segment["cov"] = _KvnRows(segment["header"], "covariance")
+                if len(segments) > 1:
+                    segments[-2]["data"].flush()
+                    segments[-2]["cov"].flush()
+                segment = segments[-1]
+                segment["data"] = _KvnRows(segment["header"], "data")
+                segment["cov"] = _KvnRows(segment["header"], "covariance")
                 continue
 
             match = re.match(KEY_VAL, line)

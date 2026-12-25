@@ -246,7 +246,7 @@ class OrbitEphemerisMessage(object):
     @classmethod
     def _from_kvn_oem(cls, file_path: Union[str, Path]) -> "OrbitEphemerisMessage":
         with _open(file_path, "rt") as ephem_file:
-            return cls._from_raw_data(parse_kvn_oem(ephem_file, _compact=True))
+            return cls._from_raw_data(parse_kvn_oem(ephem_file))
 
     @classmethod
     def _from_xml_oem(cls, file_path: Union[str, Path]) -> "OrbitEphemerisMessage":
