@@ -38,11 +38,15 @@ Run the suite without mixing it into correctness test output:
 uv run pytest benchmarks --benchmark-only
 ```
 
-Store a baseline before an optimization and compare a later run against it:
+Save a run before an optimization, then run the second command after the
+change. With no argument, `--benchmark-compare` uses the most recent saved run.
+The name `baseline` labels the saved file. If you save other runs in between,
+pass the original run number instead (for example, `--benchmark-compare=0001`
+for `0001_baseline.json`).
 
 ```console
 uv run pytest benchmarks --benchmark-only --benchmark-save baseline
-uv run pytest benchmarks --benchmark-only --benchmark-compare baseline
+uv run pytest benchmarks --benchmark-only --benchmark-compare
 ```
 
 Benchmark results are sensitive to the Python version, dependency versions,
