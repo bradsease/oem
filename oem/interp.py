@@ -101,7 +101,7 @@ class Interpolator(object):
 
     def _elapsed_times(self, states: Tuple[Sequence[Any], ...]) -> np.ndarray:
         reference = self.reference_epoch
-        return np.array(tuple((epoch - reference).sec for epoch in states[0]))
+        return (Time(states[0]) - reference).sec
 
     def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
         raise NotImplementedError
@@ -188,9 +188,7 @@ class EphemerisInterpolator(object):
 
     def _populate_interpolator_nodes(self, epochs: Sequence[Time], order: int) -> None:
         samples = self._samples_required(order)
-        elapsed_times = np.array(
-            [(entry - self.reference_epoch).sec for entry in epochs]
-        )
+        elapsed_times = (Time(epochs) - self.reference_epoch).sec
         self._window_starts = elapsed_times[: len(epochs) - samples + 1]
         self._window_stops = elapsed_times[samples - 1 :]
         self._nodes = np.array(

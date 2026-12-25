@@ -11,6 +11,20 @@ def test_open_kvn(benchmark, real_oem_path):
     benchmark(OrbitEphemerisMessage.open, real_oem_path)
 
 
+def test_open_large_kvn(benchmark, tmp_path):
+    sample = Path(__file__).parents[1] / "tests" / "samples" / "real" / "LEO_60s.oem"
+    header, data = sample.read_text().split("META_STOP\n")
+    vectors = [
+        row.split(maxsplit=1)[1] for row in data.splitlines() if row[:1].isdigit()
+    ]
+    source = tmp_path / "large.oem"
+    with source.open("w") as stream:
+        stream.write(header + "META_STOP\n")
+        for i in range(100_000):
+            stream.write(f"2020-06-01T12:00:00.{i:06d} {vectors[i % len(vectors)]}\n")
+    benchmark(OrbitEphemerisMessage.open, source)
+
+
 def test_open_kvn_with_covariance(benchmark):
     """Measure KVN loading with two complete covariance matrices."""
     source = (
