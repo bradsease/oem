@@ -73,6 +73,50 @@ def test_kvn_epoch_batch_boundaries(tmp_path):
         OrbitEphemerisMessage.open(path)
 
 
+@pytest.mark.parametrize(
+    "prefix, separator, version_suffix",
+    (
+        ("", "=", ""),
+        ("", " =", ""),
+        ("", "= ", ""),
+        ("\n   \n", " = ", ""),
+        ("  ", " = ", ""),
+        ("", " = ", "  "),
+    ),
+)
+def test_kvn_assignment_whitespace(prefix, separator, version_suffix, tmp_path):
+    sample = SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem"
+    expected = OrbitEphemerisMessage.open(sample)
+    lines = sample.read_text().splitlines()
+    for index, line in enumerate(lines):
+        if "=" in line:
+            key, value = line.split("=", 1)
+            lines[index] = key.rstrip() + separator + value.lstrip()
+    lines[0] += version_suffix
+    source = tmp_path / "whitespace.oem"
+    source.write_text(prefix + "\n".join(lines) + "\n")
+
+    assert OrbitEphemerisMessage.open(source) == expected
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == expected
+
+
+def test_kvn_requires_version_on_first_nonblank_line(tmp_path):
+    source = tmp_path / "misplaced-version.oem"
+    source.write_text("\n\nCOMMENT before version\nCCSDS_OEM_VERS = 2.0\n")
+    with pytest.raises(ValueError, match="Error on line 3: OEM file must start"):
+        OrbitEphemerisMessage.open(source)
+
+
+@pytest.mark.parametrize("entry", ("BAD KEY=value", "ORIGINATOR=   "))
+def test_kvn_invalid_assignment_after_leading_blanks(entry, tmp_path):
+    source = tmp_path / "invalid.oem"
+    source.write_text(f"\n\nCCSDS_OEM_VERS = 2.0\n{entry}\n")
+    with pytest.raises(ValueError, match="Error on line 4: Invalid header entry"):
+        OrbitEphemerisMessage.open(source)
+
+
 def _kvn_covariance_text(row_count, complete_first, ending):
     source = (SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem").read_text()
     preamble, covariance = source.split("COVARIANCE_START\n")
@@ -84,7 +128,9 @@ def _kvn_covariance_text(row_count, complete_first, ending):
     text += "\n".join(second.splitlines()[: 2 + row_count]) + "\n"
     # Blank lines and comments must not discard a pending covariance.
     text += "\nCOMMENT End of covariance data\n"
-    if ending == "metadata":
+    if ending == "closed_metadata":
+        text += "COVARIANCE_STOP\n"
+    if ending in ("metadata", "closed_metadata"):
         text += "META_START\n" + preamble.split("META_START\n")[1].replace(
             "1996-12-", "1997-01-"
         )
@@ -113,7 +159,7 @@ def test_open_rejects_incomplete_kvn_covariance(
         OrbitEphemerisMessage.open(source)
 
 
-@pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
+@pytest.mark.parametrize("ending", ("stop", "closed_metadata"))
 @pytest.mark.parametrize("complete_first", (False, True))
 def test_open_preserves_complete_kvn_covariances(complete_first, ending, tmp_path):
     source = tmp_path / "complete.oem"
@@ -124,8 +170,42 @@ def test_open_preserves_complete_kvn_covariances(complete_first, ending, tmp_pat
 
     actual = OrbitEphemerisMessage.open(source)
 
-    assert len(actual.segments) == (2 if ending == "metadata" else 1)
+    assert len(actual.segments) == (2 if ending == "closed_metadata" else 1)
     assert actual.covariances == (expected if complete_first else expected[1:])
+
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == actual
+
+
+@pytest.mark.parametrize("ending", ("eof", "metadata"))
+@pytest.mark.parametrize("matrix_count", (0, 1, 2))
+@pytest.mark.parametrize("compressed", (False, True))
+def test_kvn_rejects_unclosed_covariance_block(
+    ending, matrix_count, compressed, tmp_path
+):
+    text = _kvn_covariance_text(6, matrix_count == 2, ending)
+    if matrix_count == 0:
+        preamble, covariance = text.split("COVARIANCE_START\n")
+        text = preamble + "COVARIANCE_START\n\nCOMMENT Empty covariance block\n"
+        if ending == "metadata":
+            text += "META_START\n" + covariance.split("META_START\n")[1]
+    if ending == "metadata":
+        line_number = text[: text.rindex("META_START")].count("\n") + 1
+    else:
+        line_number = len(text.splitlines())
+    source = tmp_path / ("unclosed.oem.gz" if compressed else "unclosed.oem")
+    source.write_bytes(gzip.compress(text.encode()) if compressed else text.encode())
+    output = tmp_path / "converted.xml"
+    output.write_text("existing output")
+    error = f"Error on line {line_number}: Missing COVARIANCE_STOP"
+
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.open(source)
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.convert(source, output, "xml")
+
+    assert output.read_text() == "existing output"
 
 
 @pytest.mark.parametrize("ending", ("stop", "eof", "metadata"))
@@ -139,6 +219,70 @@ def test_convert_rejects_incomplete_kvn_covariance(ending, tmp_path):
         OrbitEphemerisMessage.convert(source, output, "xml")
 
     assert output.read_text() == "existing output"
+
+
+@pytest.mark.parametrize("field", ("EPOCH", "COV_REF_FRAME"))
+@pytest.mark.parametrize("conflicting", (False, True))
+@pytest.mark.parametrize("matrix_index", (0, 1))
+@pytest.mark.parametrize("frame_first", (False, True))
+def test_kvn_rejects_duplicate_covariance_headers(
+    field, conflicting, matrix_index, frame_first, tmp_path
+):
+    lines = _kvn_covariance_text(6, True, "stop").splitlines()
+    if frame_first:
+        indices = [i for i, line in enumerate(lines) if line.startswith("EPOCH")]
+        for index in indices:
+            lines[index], lines[index + 1] = lines[index + 1], lines[index]
+    index = [i for i, line in enumerate(lines) if line.startswith(field)][matrix_index]
+    duplicate = lines[index]
+    if conflicting:
+        value = "1996-12-20T00:00:00" if field == "EPOCH" else "RTN"
+        duplicate = f"{field} = {value}"
+    lines[index + 1 : index + 1] = ["", "COMMENT Between header fields", duplicate]
+    source = tmp_path / "duplicate.oem"
+    source.write_text("\n".join(lines) + "\n")
+    output = tmp_path / "converted.xml"
+    output.write_text("existing output")
+    error = f"Error on line {index + 4}: Duplicate covariance header: {field}"
+
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.open(source)
+    with pytest.raises(ValueError, match=error):
+        OrbitEphemerisMessage.convert(source, output, "xml")
+
+    assert output.read_text() == "existing output"
+
+
+@pytest.mark.parametrize(
+    "frames",
+    (
+        (None, None),
+        ("EME2000", None),
+        (None, "RTN"),
+        ("EME2000", "RTN"),
+        ("RTN", "EME2000"),
+    ),
+)
+def test_kvn_covariance_header_fields_reset_for_each_matrix(frames, tmp_path):
+    sample = SAMPLE_DIR / "v2_0" / "valid" / "sample02.oem"
+    expected = OrbitEphemerisMessage.open(sample).covariances
+    lines = sample.read_text().splitlines()
+    indices = [i for i, line in enumerate(lines) if line.startswith("COV_REF_FRAME")]
+    for index, frame in zip(indices, frames):
+        lines[index] = f"COV_REF_FRAME = {frame}" if frame else ""
+    source = tmp_path / "frames.oem"
+    source.write_text("\n".join(lines) + "\n")
+
+    actual = OrbitEphemerisMessage.open(source)
+    assert len(actual.covariances) == 2
+    for covariance, original, frame in zip(actual.covariances, expected, frames):
+        assert covariance.epoch == original.epoch
+        assert covariance.frame == (frame or "EME2000")
+        np.testing.assert_array_equal(covariance.matrix, original.matrix)
+
+    output = tmp_path / "converted.xml"
+    OrbitEphemerisMessage.convert(source, output, "xml")
+    assert OrbitEphemerisMessage.open(output) == actual
 
 
 @pytest.mark.parametrize("number_format", ("scientific", "fixed_cm"))
