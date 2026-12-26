@@ -76,6 +76,38 @@ def test_covariance(filename):
         str(covariance)
 
 
+@pytest.mark.parametrize("changed", (None, "matrix", "epoch", "frame", "version"))
+def test_covariance_equality_checks_each_field(changed):
+    fields = {
+        "epoch": Time("2026-01-01T00:00:00", scale="utc"),
+        "frame": "EME2000",
+        "matrix": np.eye(6),
+        "version": "2.0",
+    }
+    covariance = Covariance(**fields)
+    if changed is not None:
+        fields[changed] = {
+            "matrix": 2 * np.eye(6),
+            "epoch": Time("2026-01-01T00:00:01", scale="utc"),
+            "frame": "RTN",
+            "version": "3.0",
+        }[changed]
+    other = Covariance(**fields)
+
+    assert (covariance == other) == (changed is None)
+    assert (other == covariance) == (changed is None)
+    assert (covariance != other) == (changed is not None)
+    assert (other != covariance) == (changed is not None)
+
+
+@pytest.mark.parametrize("other", (None, object(), "covariance"))
+def test_covariance_is_not_equal_to_unrelated_type(other):
+    covariance = Covariance(Time("2026-01-01"), "EME2000", np.eye(6))
+
+    assert covariance != other
+    assert other != covariance
+
+
 @pytest.mark.parametrize("version", ["1.0", "2.0", "3.0"])
 @pytest.mark.parametrize("shape", [(5, 5), (7, 7), (6, 7), (36,), (6, 6, 1)])
 def test_covariance_rejects_invalid_dimensions(version, shape):
