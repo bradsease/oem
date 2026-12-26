@@ -527,8 +527,8 @@ class OrbitEphemerisMessage(object):
                 is False.
 
         Returns:
-            OrbitEphemerisMessage: Resampled OEM. Output is an indepedent
-                instance if in_place is True.
+            OrbitEphemerisMessage: Resampled OEM. Returns the original
+                instance if in_place is True, or an independent copy otherwise.
 
         Examples:
             Open an ephemeris file, convert it to a 60-second sampling interval

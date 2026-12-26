@@ -268,8 +268,8 @@ class EphemerisSegment(object):
                 is False.
 
         Returns:
-            EphemerisSegment: Resampled EphemerisSegment. Output is
-                an indepdent instance if in_place is True.
+            EphemerisSegment: Resampled EphemerisSegment. Returns the original
+                instance if in_place is True, or an independent copy otherwise.
         """
         interpolator = self._get_interpolator()
 
