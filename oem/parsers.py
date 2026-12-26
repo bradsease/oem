@@ -1,7 +1,7 @@
 import re
 from array import array
 from enum import Enum
-from typing import Any, Dict, Iterator, List, Set, TextIO, Tuple
+from typing import Any, BinaryIO, Dict, Iterator, List, Set, TextIO, Tuple, Union
 
 import numpy as np
 from astropy.time import Time
@@ -317,7 +317,9 @@ def _parse_xml_data(
     return {"header": metadata, "data": data, "cov": cov}
 
 
-def parse_xml_oem(ephem_file: TextIO) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
+def parse_xml_oem(
+    ephem_file: Union[TextIO, BinaryIO],
+) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
     segments = []
     metadata = None
     events = iterparse(ephem_file, events=("start", "end"))

@@ -1,7 +1,9 @@
 import bz2
+import codecs
 import gzip
 import lzma
 import warnings
+from io import TextIOWrapper
 from pathlib import Path
 from typing import (
     BinaryIO,
@@ -226,11 +228,15 @@ def is_kvn(file_path: Union[str, Path]) -> bool:
     returns:
         result (bool): True if file is KVN, false if XML.
     """
-    with _open(file_path, "rt") as target_file:
-        character = target_file.read(1)
-        while character and character.isspace():
-            character = target_file.read(1)
-        return character != "<"
+    with _open(file_path, "rb") as target_file:
+        if target_file.read(2) in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+            return False
+        target_file.seek(0)
+        with TextIOWrapper(target_file) as text_file:
+            character = text_file.read(1)
+            while character and character.isspace():
+                character = text_file.read(1)
+            return character != "<"
 
 
 def time_range(start_time: Time, stop_time: Time, step_sec: float) -> Iterator[Time]:
@@ -330,7 +336,7 @@ def _open(
 
 @overload
 def _open(
-    path: Union[str, Path], mode: Literal["wb"], compression: Optional[str] = None
+    path: Union[str, Path], mode: Literal["rb", "wb"], compression: Optional[str] = None
 ) -> BinaryIO: ...
 
 
@@ -343,7 +349,7 @@ def _open(
 def _open(
     path: Union[str, Path], mode: str, compression: Optional[str] = None
 ) -> Union[TextIO, BinaryIO]:
-    if mode == "rt":
+    if mode in ("rt", "rb"):
         compression = _get_compression(path)
     openers = {"gzip": gzip.open, "bz2": bz2.open, "lzma": lzma.open, None: open}
     return openers[compression](path, mode)
