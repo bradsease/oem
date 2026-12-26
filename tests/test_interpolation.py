@@ -400,6 +400,73 @@ def test_irregular_interpolation_uses_bracketing_window(
         assert epochs[index] <= epoch <= epochs[index + samples - 1]
 
 
+def _make_window_test_states(seconds, power):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    epochs = tuple(start + TimeDelta(t, format="sec") for t in seconds)
+    values = np.array(seconds, dtype=float)
+    zeros = np.zeros_like(values)
+    return (
+        epochs,
+        values**power,
+        zeros,
+        zeros,
+        power * values ** (power - 1),
+        zeros,
+        zeros,
+    )
+
+
+def test_lagrange_window_uses_nearest_mean():
+    seconds = np.arange(9)
+    states = _make_window_test_states(seconds, power=4)
+    interpolator = EphemerisInterpolator(states, "LAGRANGE", 3)
+    elapsed = 2.75
+    epoch = states[0][0] + TimeDelta(elapsed, format="sec")
+
+    # Select the required four-node window independently of the interpolator.
+    means = [np.mean(seconds[index : index + 4]) for index in range(6)]
+    window_start = min(range(len(means)), key=lambda i: abs(means[i] - elapsed))
+    assert window_start == 1
+    nodes = seconds[window_start : window_start + 4]
+    basis = np.array(
+        [
+            np.prod((elapsed - np.delete(nodes, i)) / (node - np.delete(nodes, i)))
+            for i, node in enumerate(nodes)
+        ]
+    )
+    expected_position = np.dot(basis, nodes**4)
+    expected_velocity = np.dot(basis, 4 * nodes**3)
+    # Cubic interpolation need not reproduce a quartic between stored nodes.
+    assert expected_position == pytest.approx(56.78125, rel=0, abs=1e-12)
+
+    position, velocity, acceleration = interpolator(epoch)
+
+    assert interpolator._cached_interpolator[0] == window_start
+    np.testing.assert_allclose(position, [expected_position, 0, 0], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(velocity, [expected_velocity, 0, 0], rtol=0, atol=1e-8)
+    assert acceleration is None
+
+
+def test_linear_window_brackets_epoch_in_interior_gap():
+    seconds = (0, 1, 2, 100, 101, 102)
+    states = _make_window_test_states(seconds, power=2)
+    interpolator = EphemerisInterpolator(states, "LINEAR", 1)
+    epoch = states[0][0] + TimeDelta(99, format="sec")
+
+    position, velocity, acceleration = interpolator(epoch)
+
+    selected = interpolator._cached_interpolator[0]
+    assert states[0][selected] <= epoch <= states[0][selected + 1]
+    assert selected == 2
+    # Linear interpolation of t**2 between t=2 and t=100 at t=99.
+    fraction = (99 - 2) / (100 - 2)
+    expected_position = (1 - fraction) * 2**2 + fraction * 100**2
+    expected_velocity = (1 - fraction) * (2 * 2) + fraction * (2 * 100)
+    np.testing.assert_allclose(position, [expected_position, 0, 0], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(velocity, [expected_velocity, 0, 0], rtol=0, atol=1e-8)
+    assert acceleration is None
+
+
 @pytest.mark.parametrize("in_place", (True, False))
 def test_irregular_linear_interpolation_sampling_interfaces(in_place):
     start = Time("2025-01-01T00:00:00", scale="utc", precision=6)
@@ -552,6 +619,32 @@ def test_ephemeris_resample(input_file):
     for idx in range(1, len(new_oem.states)):
         assert np.isclose(
             (new_oem.states[idx].epoch - new_oem.states[idx - 1].epoch).sec, step_size
+        )
+
+
+@pytest.mark.parametrize("target", ("message", "segment"))
+def test_default_resample_returns_copy_and_preserves_input(target):
+    message = OrbitEphemerisMessage.open(SAMPLE_DIR / "real" / "LEO_60s.oem")
+    source = message if target == "message" else message.segments[0]
+    original = source.copy()
+    original_states = [state.copy() for state in source.states]
+    assert len(original_states) == 61
+
+    resampled = source.resample(600)
+
+    assert resampled is not source
+    assert source == original
+    assert list(source.states) == original_states
+    assert len(list(source.states)) == 61
+    resampled_states = list(resampled.states)
+    assert len(resampled_states) == 7
+    for actual, expected in zip(resampled_states, original_states[::10]):
+        assert actual.epoch.isclose(expected.epoch)
+        np.testing.assert_allclose(
+            actual.position, expected.position, rtol=0, atol=1e-8
+        )
+        np.testing.assert_allclose(
+            actual.velocity, expected.velocity, rtol=0, atol=1e-10
         )
 
 

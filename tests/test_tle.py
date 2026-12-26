@@ -1,5 +1,6 @@
 import pytest
 from astropy import units
+from astropy.coordinates import GCRS, SkyCoord
 from astropy.time import Time, TimeDelta
 from sgp4.api import Satrec
 
@@ -19,6 +20,41 @@ def test_sample(frame):
     oem = tle_to_oem(SAMPLE_TLE, start_epoch, stop_epoch, 3600, frame=frame)
     assert len(oem._segments) == 1
     assert oem.segments[0].metadata["REF_FRAME"] == frame
+
+
+@pytest.mark.parametrize("frame", ("TEME", "ICRF"))
+def test_tle_states_match_independent_frame_conversion(frame):
+    start = Time("2019-12-09T20:42:09", scale="utc")
+    stop = start + TimeDelta(600, format="sec")
+    satrec = Satrec.twoline2rv(*SAMPLE_TLE)
+    oem = tle_to_oem(SAMPLE_TLE, start, stop, 600, frame=frame)
+
+    for state in oem.states:
+        # Obtain TEME coordinates directly from SGP4, not from the OEM sampler.
+        error, position, velocity = satrec.sgp4(state.epoch.jd1, state.epoch.jd2)
+        assert error == 0
+        expected = SkyCoord(
+            x=position[0] * units.km,
+            y=position[1] * units.km,
+            z=position[2] * units.km,
+            v_x=velocity[0] * units.km / units.s,
+            v_y=velocity[1] * units.km / units.s,
+            v_z=velocity[2] * units.km / units.s,
+            frame="teme",
+            obstime=state.epoch,
+            representation_type="cartesian",
+            differential_type="cartesian",
+        )
+        if frame == "ICRF":
+            expected = expected.transform_to(GCRS(obstime=state.epoch))
+
+        assert state.frame == frame
+        assert state.position == pytest.approx(
+            expected.cartesian.xyz.to_value(units.km), rel=0, abs=1e-8
+        )
+        assert state.velocity == pytest.approx(
+            expected.velocity.d_xyz.to_value(units.km / units.s), rel=0, abs=1e-10
+        )
 
 
 def test_generated_oem_data_reaches_metadata_stop():
