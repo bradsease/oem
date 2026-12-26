@@ -228,6 +228,8 @@ def is_kvn(file_path: Union[str, Path]) -> bool:
     """
     with _open(file_path, "rt") as target_file:
         character = target_file.read(1)
+        if character == "\ufeff":  # UTF-8 BOM
+            character = target_file.read(1)
         while character and character.isspace():
             character = target_file.read(1)
         return character != "<"
