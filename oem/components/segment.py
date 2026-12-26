@@ -58,6 +58,16 @@ def _data_equal(left: Any, right: Any) -> bool:
     )
 
 
+def _formatted_rows(
+    data: Tuple[Sequence[Any], ...], formatter: Callable[[Time], str]
+) -> Iterator[Tuple[Any, ...]]:
+    epochs = data[0]
+    # Astropy can format a whole Time array without creating scalar Time objects.
+    if isinstance(epochs, Time) and formatter is format_epoch:
+        return zip(formatter(epochs), *data[1:])
+    return zip(map(formatter, epochs), *data[1:])
+
+
 class EphemerisSegment(object):
     """OEM ephemeris segment.
 
@@ -144,15 +154,17 @@ class EphemerisSegment(object):
         self, format_epoch: Callable[[Time], str], format_float: Callable[[float], str]
     ) -> str:
         lines = self.metadata._to_string() + "\n"
-        for epoch, *state in zip(*self._state_data):
-            lines += f"{format_epoch(epoch)} "
+        for epoch, *state in _formatted_rows(self._state_data, format_epoch):
+            lines += f"{epoch} "
             lines += " ".join(format_float(entry) for entry in state) + "\n"
         lines += "\n"
 
         if self._covariance_data:
             lines += "COVARIANCE_START\n"
-            for epoch, frame, *cov in zip(*self._covariance_data):
-                lines += f"EPOCH = {format_epoch(epoch)}\n"
+            for epoch, frame, *cov in _formatted_rows(
+                self._covariance_data, format_epoch
+            ):
+                lines += f"EPOCH = {epoch}\n"
                 if frame != self.metadata["REF_FRAME"]:
                     lines += f"COV_REF_FRAME = {frame}\n"
                 lines += f"{format_float_scientific(cov[0])}\n"
@@ -175,9 +187,9 @@ class EphemerisSegment(object):
         self.metadata._to_xml(SubElement(parent, "metadata"))
         data = SubElement(parent, "data")
         fields = ("X", "Y", "Z", "X_DOT", "Y_DOT", "Z_DOT")
-        for epoch, *state in zip(*self._state_data):
+        for epoch, *state in _formatted_rows(self._state_data, format_epoch):
             vector = SubElement(data, "stateVector")
-            SubElement(vector, "EPOCH").text = format_epoch(epoch)
+            SubElement(vector, "EPOCH").text = epoch
             for idx, field in enumerate(fields):
                 SubElement(vector, field).text = format_float(state[idx])
             if len(state) == 9:
@@ -185,9 +197,11 @@ class EphemerisSegment(object):
                     SubElement(vector, field).text = format_float(state[idx + 6])
 
         if self._covariance_data:
-            for epoch, frame, *cov in zip(*self._covariance_data):
+            for epoch, frame, *cov in _formatted_rows(
+                self._covariance_data, format_epoch
+            ):
                 covdata = SubElement(data, "covarianceMatrix")
-                SubElement(covdata, "EPOCH").text = format_epoch(epoch)
+                SubElement(covdata, "EPOCH").text = epoch
                 if frame != self.metadata["REF_FRAME"]:
                     SubElement(covdata, "COV_REF_FRAME").text = frame
                 for idx, key in enumerate(COV_XML_KEYS):
