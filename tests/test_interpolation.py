@@ -330,8 +330,8 @@ def test_interpolation_cache_tracks_default_settings(mutable_interpolation_oem):
     assert segment._interpolator is not interpolator
     default_interpolator = segment._interpolator
 
-    segment.metadata["INTERPOLATION"] = "LAGRANGE"
     segment.metadata["INTERPOLATION_DEGREE"] = "5"
+    segment.metadata["INTERPOLATION"] = "LAGRANGE"
     segment(epoch)
     assert segment._interpolator is default_interpolator
 
