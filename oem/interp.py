@@ -1,8 +1,36 @@
 import warnings
+from decimal import Decimal, localcontext
 
 import numpy as np
 from astropy.time import Time
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Type
+
+
+def _lagrange_precise(x: np.ndarray, y: np.ndarray, x_eval: float) -> Any:
+    """Evaluate a cancellation-prone sample using the original input doubles."""
+    with localcontext() as context:
+        nodes = [Decimal.from_float(float(value)) for value in x]
+        query = Decimal.from_float(float(x_eval))
+        separation = min(
+            abs(node - other)
+            for index, node in enumerate(nodes)
+            for other in nodes[:index]
+        )
+        extent = max(abs(query - node) for node in nodes)
+        # Bound the digits lost in products of node-distance ratios, with
+        # extra digits for summation and conversion back to double precision.
+        context.prec = 32 + len(nodes) * max(0, (extent / separation).adjusted() + 1)
+        values = np.array(
+            [Decimal.from_float(float(value)) for value in y.flat], dtype=object
+        ).reshape(y.shape)
+        result = np.zeros(y.shape[1:], dtype=object)
+        for index, node in enumerate(nodes):
+            basis = Decimal(1)
+            for other_index, other in enumerate(nodes):
+                if index != other_index:
+                    basis *= (query - other) / (node - other)
+            result += basis * values[index]
+        return np.asarray(result, dtype=float)[()]
 
 
 def lagrange(x: np.ndarray, y: np.ndarray) -> Callable[[float], Any]:
@@ -31,7 +59,12 @@ def lagrange(x: np.ndarray, y: np.ndarray) -> Callable[[float], Any]:
         if matches.size:
             return y[matches[0]].copy()
         terms = weights / delta
-        return np.dot(terms, y) / np.sum(terms)
+        denominator = np.sum(terms)
+        # Once cancellation costs three decimal digits, rounded weights can
+        # no longer give a near-double-precision result, even for constants.
+        if abs(denominator) <= 1e-3 * np.sum(np.abs(terms)):
+            return _lagrange_precise(x, y, x_eval)
+        return np.dot(terms, y) / denominator
 
     return evaluate
 
