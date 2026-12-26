@@ -651,6 +651,21 @@ def test_to_oem_preserves_object_identity(omm):
     assert oem.segments[0].metadata["OBJECT_ID"] == "1998-067A"
 
 
+def test_to_oem_contains_fractional_boundary_states(omm):
+    start = Time("2019-12-09T20:42:09.123789", scale="utc")
+    stop = Time("2019-12-09T20:53:00.987123", scale="utc")
+    message = omm.to_oem(start, stop, 600, frame="TEME")
+
+    assert message.states[0].epoch == start
+    assert message.states[-1].epoch == stop
+    for epoch in (start, stop):
+        assert epoch in message
+        np.testing.assert_allclose(
+            message(epoch).position, omm.at(epoch, frame="TEME").position
+        )
+    assert start.precision == stop.precision == 3
+
+
 @pytest.mark.parametrize(
     "section, changes, message",
     (

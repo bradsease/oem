@@ -13,7 +13,7 @@ from sgp4.api import SGP4_ERRORS, Satrec
 
 from oem import OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
-from oem.tools import time_range
+from oem.tools import _format_epoch_bounds, time_range
 
 _OEM_VERSION = "2.0"
 
@@ -36,6 +36,7 @@ def _build_metadata(
     object_name: Optional[str] = None,
     object_id: Optional[str] = None,
 ) -> MetaDataSection:
+    start_time, stop_time = _format_epoch_bounds(start_epoch, stop_epoch)
     return MetaDataSection(
         {
             "OBJECT_NAME": (
@@ -45,8 +46,8 @@ def _build_metadata(
             "CENTER_NAME": "EARTH",
             "REF_FRAME": frame.upper(),
             "TIME_SYSTEM": "UTC",
-            "START_TIME": start_epoch.isot,
-            "STOP_TIME": stop_epoch.isot,
+            "START_TIME": start_time,
+            "STOP_TIME": stop_time,
         },
         version=_OEM_VERSION,
     )
@@ -62,8 +63,8 @@ def _build_segment(
     object_id: Optional[str] = None,
     element_epoch: Optional[Time] = None,
 ) -> EphemerisSegment:
-    start_epoch = start_epoch.utc
-    stop_epoch = stop_epoch.utc
+    start_epoch = Time(start_epoch.utc, precision=6)
+    stop_epoch = Time(stop_epoch.utc, precision=6)
     epoch_range = list(time_range(start_epoch, stop_epoch, step))
     position, velocity = _sample_tle_at_epoch_array(
         satrec, epoch_range, frame, element_epoch=element_epoch

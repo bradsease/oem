@@ -13,6 +13,7 @@ from astropy.time import Time
 
 from oem import CURRENT_VERSION, OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
+from oem.tools import _format_epoch_bounds
 
 HORIZONS_URL = "https://ssd.jpl.nasa.gov/api/horizons.api"
 TIME_SYSTEMS: Dict[str, Tuple[str, str, str]] = {
@@ -87,7 +88,7 @@ def _center_name(result: str) -> str:
 def _vector_epoch(julian_date: str, calendar_date: str, time_scale: str) -> Time:
     jd = float(julian_date)
     if time_scale != "utc" or jd < _UTC_LEAP_SECOND_ERA_JD:
-        return Time(jd, format="jd", scale=time_scale)
+        return Time(jd, format="jd", scale=time_scale, precision=6)
 
     # Horizons JDUT does not use Astropy's leap-second-day fractional convention.
     # Parse the calendar time directly so noon stays noon even on a 86401-second day.
@@ -96,7 +97,9 @@ def _vector_epoch(julian_date: str, calendar_date: str, time_scale: str) -> Time
         raise ValueError("Invalid Horizons UTC calendar epoch.")
     year, month_name, day, clock = match.groups()
     month = _MONTHS.index(month_name.title()) + 1
-    return Time(f"{year}-{month:02d}-{day}T{clock}", format="isot", scale="utc")
+    return Time(
+        f"{year}-{month:02d}-{day}T{clock}", format="isot", scale="utc", precision=6
+    )
 
 
 def _parse_vectors(result: str, time_scale: str) -> VectorData:
@@ -229,7 +232,7 @@ def horizons_to_oem(
     state_data = _parse_vectors(result, time_system_data[1])
     object_name, object_id = _body_details(result, "Target body name", str(target))
     center_name = _center_name(result)
-    start_time, stop_time = state_data[0][0], state_data[0][-1]
+    start_time, stop_time = _format_epoch_bounds(state_data[0][0], state_data[0][-1])
 
     metadata = MetaDataSection(
         {
@@ -238,8 +241,8 @@ def horizons_to_oem(
             "CENTER_NAME": center_name,
             "REF_FRAME": "ICRF",
             "TIME_SYSTEM": time_system_data[2],
-            "START_TIME": start_time.isot,
-            "STOP_TIME": stop_time.isot,
+            "START_TIME": start_time,
+            "STOP_TIME": stop_time,
         }
     )
     header = HeaderSection(

@@ -118,6 +118,46 @@ $$EOE
 
 
 @pytest.mark.parametrize(
+    "time_system, scale", (("UT", "utc"), ("TT", "tt"), ("TDB", "tdb"))
+)
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_horizons_fractional_bounds(
+    monkeypatch, tmp_path, time_system, scale, file_format
+):
+    result = RESULT.replace("00:00:00.0000", "00:00:00.123789").replace(
+        "01:00:00.0000", "01:00:00.987123"
+    )
+    monkeypatch.setattr(
+        "oem.horizons.urlopen",
+        lambda *args, **kwargs: Response({"result": result}),
+    )
+    message = horizons_to_oem(
+        "499",
+        "399",
+        Time("2025-01-01", scale=scale),
+        Time("2025-01-02", scale=scale),
+        time_system=time_system,
+    )
+
+    for state, key in (
+        (message.states[0], "START_TIME"),
+        (message.states[-1], "STOP_TIME"),
+    ):
+        assert abs((message.segments[0].metadata[key] - state.epoch).sec) < 1.001e-6
+        assert state.epoch in message
+        assert message(state.epoch).position == pytest.approx(state.position)
+
+    path = tmp_path / f"fractional.{file_format}"
+    message.save_as(path, file_format=file_format)
+    restored = OrbitEphemerisMessage.open(path)
+    assert restored.states[0].epoch in restored
+    assert restored.states[-1].epoch in restored
+    for state in restored.states:
+        assert state.epoch in restored
+        assert restored(state.epoch).velocity == pytest.approx(state.velocity)
+
+
+@pytest.mark.parametrize(
     "center",
     [
         "568@399",

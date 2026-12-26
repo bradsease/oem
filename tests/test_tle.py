@@ -3,6 +3,7 @@ from astropy import units
 from astropy.time import Time, TimeDelta
 from sgp4.api import Satrec
 
+from oem import OrbitEphemerisMessage
 from oem.tle import satrec_to_oem, tle_to_oem
 from oem.tools import format_epoch
 
@@ -33,6 +34,52 @@ def test_generated_oem_data_reaches_metadata_stop():
     assert format_epoch(final_state.epoch) == format_epoch(
         segment.metadata["STOP_TIME"]
     )
+
+
+@pytest.mark.parametrize("precision", (0, 3, 6, 9))
+@pytest.mark.parametrize("scale", ("utc", "tt"))
+@pytest.mark.parametrize("source", ("tle", "satrec"))
+@pytest.mark.parametrize("fraction", ("123789", "123789123"))
+def test_generated_bounds_ignore_display_precision(precision, scale, source, fraction):
+    start = Time(f"2019-12-09T20:42:09.{fraction}", scale="utc")
+    stop = Time(f"2019-12-09T20:53:00.{fraction}", scale="utc")
+    start, stop = getattr(start, scale), getattr(stop, scale)
+    start.precision = stop.precision = precision
+    if source == "tle":
+        message = tle_to_oem(SAMPLE_TLE, start, stop, 600, frame="TEME")
+    else:
+        message = satrec_to_oem(
+            Satrec.twoline2rv(*SAMPLE_TLE), start, stop, 600, frame="TEME"
+        )
+
+    segment = message.segments[0]
+    for epoch, state, key in (
+        (start, message.states[0], "START_TIME"),
+        (stop, message.states[-1], "STOP_TIME"),
+    ):
+        assert abs((segment.metadata[key] - epoch).sec) < 1.001e-6
+        assert state.epoch == epoch
+        assert epoch in message
+        assert state.epoch in segment
+        assert message(epoch).position == pytest.approx(state.position)
+        assert segment(state.epoch).velocity == pytest.approx(state.velocity)
+    assert start.precision == stop.precision == precision
+
+
+@pytest.mark.parametrize("file_format", ("kvn", "xml"))
+def test_generated_fractional_bounds_round_trip(tmp_path, file_format):
+    start = Time("2019-12-09T20:42:09.123789", scale="utc")
+    stop = Time("2019-12-09T20:53:00.987123", scale="utc")
+    message = tle_to_oem(SAMPLE_TLE, start, stop, 600, frame="TEME")
+    path = tmp_path / f"fractional.{file_format}"
+    message.save_as(path, file_format=file_format)
+
+    restored = OrbitEphemerisMessage.open(path)
+    for epoch in (start, stop):
+        assert epoch in restored
+        assert restored(epoch).position == pytest.approx(message(epoch).position)
+    assert restored.states[0].epoch in restored
+    assert restored.states[-1].epoch in restored
 
 
 def test_equivalent_time_scales_produce_same_states():
