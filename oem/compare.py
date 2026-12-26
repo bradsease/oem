@@ -5,11 +5,17 @@ from typing import TYPE_CHECKING, Iterator, List, Optional, Tuple, cast
 
 import numpy as np
 
-from oem.tools import epoch_span_contains, epoch_span_overlap, time_range
+from oem.tools import (
+    _frame_epochs_equal,
+    epoch_span_contains,
+    epoch_span_overlap,
+    time_range,
+)
 
 if TYPE_CHECKING:
     from astropy.time import Time
 
+    from oem.components.metadata import MetaDataSection
     from oem.components.segment import EphemerisSegment
     from oem.components.types import State
     from oem.interface import OrbitEphemerisMessage
@@ -29,13 +35,28 @@ REFERENCE_FRAMES = {
 }
 
 
+def _compatible_segment_frames(
+    origin: "MetaDataSection", target: "MetaDataSection"
+) -> bool:
+    return (
+        origin["REF_FRAME"] == target["REF_FRAME"]
+        and origin["CENTER_NAME"] == target["CENTER_NAME"]
+        and ("REF_FRAME_EPOCH" in origin) == ("REF_FRAME_EPOCH" in target)
+        and (
+            "REF_FRAME_EPOCH" not in origin
+            or _frame_epochs_equal(origin["REF_FRAME_EPOCH"], target["REF_FRAME_EPOCH"])
+        )
+    )
+
+
 class EphemerisCompare(object):
     """Comparison of two OrbitEphemerisMessage.
 
-    Only overlapping segments with identical reference frame and central bodies
-    will be compared. All comparisons are calculated in the segment reference
-    frame. Rotating reference frames are not supported for velocity-based or
-    RIC comparisons.
+    Only overlapping segments with identical reference frames, frame epochs,
+    and central bodies will be compared. Frame epochs must both be absent or
+    represent the same instant. All comparisons are calculated in the segment
+    reference frame. Rotating reference frames are not supported for
+    velocity-based or RIC comparisons.
 
     Attributes:
         is_empty (bool): Flag indicating overlap between compared ephemerides.
@@ -87,11 +108,8 @@ class EphemerisCompare(object):
         segments = []
         for origin_segment in origin:
             for target_segment in target:
-                if (
-                    origin_segment.metadata["REF_FRAME"]
-                    != target_segment.metadata["REF_FRAME"]
-                    or origin_segment.metadata["CENTER_NAME"]
-                    != target_segment.metadata["CENTER_NAME"]
+                if not _compatible_segment_frames(
+                    origin_segment.metadata, target_segment.metadata
                 ):
                     continue
                 segments.append(target_segment - origin_segment)
@@ -143,8 +161,9 @@ class EphemerisCompare(object):
 class SegmentCompare(object):
     """Comparison of two EphemerisSegment.
 
-    Input segments must have identical reference frames and central bodies.
-    All comparisons are calculated in the input segment reference frame.
+    Input segments must have identical reference frames, frame epochs, and
+    central bodies. Frame epochs must both be absent or represent the same
+    instant. All comparisons are calculated in the input segment reference frame.
 
     Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
@@ -163,17 +182,17 @@ class SegmentCompare(object):
             target (EphemerisSegment): Segment to compare against the
                 origin state.
         """
-        if (
-            origin.metadata["REF_FRAME"] == target.metadata["REF_FRAME"]
-            and origin.metadata["CENTER_NAME"] == target.metadata["CENTER_NAME"]
-        ):
+        if _compatible_segment_frames(origin.metadata, target.metadata):
             self._span: Optional[Tuple[Time, Time]] = epoch_span_overlap(
                 origin.span, target.span
             )
             self._origin = origin
             self._target = target
         else:
-            raise ValueError("Incompatible states: frame or central body mismatch.")
+            raise ValueError(
+                "Incompatible states: frame or central body mismatch, "
+                "or reference frame epoch mismatch."
+            )
 
     def __contains__(self, epoch: Time) -> bool:
         return self._span is not None and epoch_span_contains(self._span, epoch)
@@ -228,8 +247,9 @@ class SegmentCompare(object):
 class StateCompare(object):
     """Comparison of two Cartesian states.
 
-    Input states must have identical epochs, reference frames, and central
-    bodies. All comparisons are calculated in the input state reference frame.
+    Input states must have identical epochs, reference frames, frame epochs,
+    and central bodies. Frame epochs must both be absent or represent the same
+    instant. All comparisons are calculated in the input state reference frame.
 
     Rotating reference frames are not supported for velocity-based or
     RIC comparisons.
@@ -266,13 +286,14 @@ class StateCompare(object):
             target (State): State to compare against the origin state.
 
         Raises:
-            ValueError: Incompatible states: epoch, frame, or central
+            ValueError: Incompatible states: epoch, frame, frame epoch, or central
                 body mismatch.
         """
         if (
             origin.epoch == target.epoch
             and origin.frame == target.frame
             and origin.center == target.center
+            and _frame_epochs_equal(origin.frame_epoch, target.frame_epoch)
         ):
             self._origin = origin
             self._target = target
@@ -289,7 +310,8 @@ class StateCompare(object):
                 self._inertial = True
         else:
             raise ValueError(
-                "Incompatible states: epoch, frame, or central body mismatch."
+                "Incompatible states: epoch, frame, or central body mismatch, "
+                "or reference frame epoch mismatch."
             )
 
     def __repr__(self) -> str:

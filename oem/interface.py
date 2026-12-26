@@ -10,6 +10,7 @@ from oem.base import Constraint, ConstraintSpecification, HeaderField
 from oem.compare import EphemerisCompare
 from oem.parsers import parse_kvn_oem, parse_xml_oem
 from oem.tools import (
+    _frame_epochs_equal,
     _open,
     _require_increasing_epochs,
     format_epoch,
@@ -277,8 +278,9 @@ class OrbitEphemerisMessage(object):
 
         Header and metadata fields may be supplied as case-insensitive keyword
         arguments using either CCSDS names or their snake-case equivalents.
-        The center, reference frame, time system, and data bounds are inferred
-        from the data when omitted.
+        The center, reference frame, frame epoch, time system, and data bounds
+        are inferred from the data when omitted. Declared state frame epochs
+        must match the segment frame epoch.
 
         Args:
             states (iterable): Ordered iterable of State objects.
@@ -305,6 +307,11 @@ class OrbitEphemerisMessage(object):
         version = str(header_fields.get("CCSDS_OEM_VERS", CURRENT_VERSION))
 
         metadata_fields.setdefault("TIME_SYSTEM", state_time_system)
+        frame_epochs = [
+            state.frame_epoch for state in states if state.frame_epoch is not None
+        ]
+        if frame_epochs:
+            metadata_fields.setdefault("REF_FRAME_EPOCH", frame_epochs[0])
 
         time_system = str(metadata_fields["TIME_SYSTEM"]).lower()
         require(
@@ -352,6 +359,15 @@ class OrbitEphemerisMessage(object):
             metadata_fields, components.MetaDataSection._field_spec
         )
         metadata = components.MetaDataSection(metadata_fields, version=version)
+        if frame_epochs:
+            metadata_frame_epoch = metadata["REF_FRAME_EPOCH"]
+            require(
+                all(
+                    _frame_epochs_equal(epoch, metadata_frame_epoch)
+                    for epoch in frame_epochs
+                ),
+                "State frame epochs must match REF_FRAME_EPOCH for all states",
+            )
 
         state_rows = tuple(
             (epoch, *state.vector) for epoch, state in zip(state_epochs, states)

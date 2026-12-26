@@ -67,6 +67,24 @@ def test_state_equality_includes_frame_center_and_acceleration():
     )
 
 
+def test_state_frame_epoch_equality_and_copy():
+    epoch = Time("2025-01-01", scale="utc")
+    frame_epoch = Time("2000-01-01T12:00:00", scale="tt")
+    state = State(
+        epoch, "TOD", "EARTH", [7000, 0, 0], [0, 7.5, 0], frame_epoch=frame_epoch
+    )
+    copied = state.copy()
+    assert copied == state
+    assert copied.frame_epoch is not state.frame_epoch
+    copied.frame_epoch = frame_epoch.utc
+    assert copied == state
+    copied.frame_epoch = epoch
+    assert copied != state
+    copied.frame_epoch = None
+    assert copied != state
+    assert state != copied
+
+
 @pytest.mark.parametrize("filename", _get_test_files(version="v2_0", validity="valid"))
 def test_covariance(filename):
     oem = OrbitEphemerisMessage.open(filename)
