@@ -271,3 +271,32 @@ def test_time_range_reversed_span_is_empty():
     stop = Time("2024-01-01T00:10:00", scale="utc")
 
     assert list(tools.time_range(start, stop, 30)) == []
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("scale", ("utc", "tai"))
+@pytest.mark.parametrize(
+    "first_bounds, second_bounds, expected_bounds",
+    (
+        ((0, 1), (1, 2), (1, 1)),
+        ((1, 1), (1, 1), (1, 1)),
+        ((0, 2), (1, 1), (1, 1)),
+        ((0, 2), (1, 3), (1, 2)),
+        ((0, 1), (2, 3), None),
+    ),
+)
+def test_epoch_span_overlap_is_inclusive(
+    first_bounds, second_bounds, expected_bounds, scale, reverse
+):
+    epochs = Time([f"2025-01-01T00:00:0{seconds}" for seconds in range(4)], scale="utc")
+    first = tuple(epochs[index] for index in first_bounds)
+    second = tuple(getattr(epochs[index], scale) for index in second_bounds)
+    if reverse:
+        first, second = second, first
+
+    overlap = tools.epoch_span_overlap(first, second)
+
+    if expected_bounds is None:
+        assert overlap is None
+    else:
+        assert overlap == tuple(epochs[index] for index in expected_bounds)
