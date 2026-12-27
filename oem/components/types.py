@@ -8,30 +8,6 @@ from oem.base import Constraint, ConstraintSpecification
 from oem.compare import StateCompare
 from oem.tools import require
 
-COV_XML_ENTRY_MAP = {
-    "CX_X": (0, 0),
-    "CY_X": (1, 0),
-    "CZ_X": (2, 0),
-    "CX_DOT_X": (3, 0),
-    "CY_DOT_X": (4, 0),
-    "CZ_DOT_X": (5, 0),
-    "CY_Y": (1, 1),
-    "CZ_Y": (2, 1),
-    "CX_DOT_Y": (3, 1),
-    "CY_DOT_Y": (4, 1),
-    "CZ_DOT_Y": (5, 1),
-    "CZ_Z": (2, 2),
-    "CX_DOT_Z": (3, 2),
-    "CY_DOT_Z": (4, 2),
-    "CZ_DOT_Z": (5, 2),
-    "CX_DOT_X_DOT": (3, 3),
-    "CY_DOT_X_DOT": (4, 3),
-    "CZ_DOT_X_DOT": (5, 3),
-    "CY_DOT_Y_DOT": (4, 4),
-    "CZ_DOT_Y_DOT": (5, 4),
-    "CZ_DOT_Z_DOT": (5, 5),
-}
-
 
 class ConstrainStateType(Constraint):
     versions = ["1.0"]
