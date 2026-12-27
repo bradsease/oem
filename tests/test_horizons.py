@@ -322,44 +322,64 @@ def test_horizons_api_error(monkeypatch, center, error):
         )
 
 
-def test_horizons_tdb_output(monkeypatch):
+@pytest.mark.parametrize("time_system", ["TDB", "TT"])
+@pytest.mark.parametrize("file_format", ["kvn", "xml"])
+def test_horizons_calendar_epochs(monkeypatch, tmp_path, time_system, file_format):
     requested = {}
+    result = RESULT.replace("2460676.500000000", "2460676.500001428").replace(
+        "00:00:00.0000", "00:00:00.1234"
+    )
 
     def urlopen(url, timeout):
         requested.update(parse_qs(urlsplit(url).query))
-        return Response({"result": RESULT})
+        return Response({"result": result})
 
     monkeypatch.setattr("oem.horizons.urlopen", urlopen)
-    oem = horizons_to_oem(
-        "499",
-        "399",
-        Time("2025-01-01", scale="tdb"),
-        Time("2025-01-02", scale="tdb"),
-        time_system="TDB",
+    scale = time_system.lower()
+    start = Time("2025-01-01T00:00:00.1234", scale=scale, precision=4)
+    stop = Time("2025-01-01T01:00:00", scale=scale)
+    oem = horizons_to_oem("499", "399", start, stop, time_system=time_system)
+
+    assert requested["TIME_TYPE"] == [time_system]
+    assert oem.segments[0].metadata["TIME_SYSTEM"] == time_system
+    path = tmp_path / f"vectors.{file_format}"
+    oem.save_as(path, file_format=file_format)
+    for message in (oem, OrbitEphemerisMessage.open(path)):
+        first, last = message.states
+        assert abs((first.epoch - start).sec) < 1e-6
+        assert abs((last.epoch - stop).sec) < 1e-6
+
+
+def test_horizons_mixed_calendar(monkeypatch):
+    # Horizons switches from the Julian to the Gregorian calendar overnight.
+    result = RESULT.replace(
+        "2460676.500000000, A.D. 2025-Jan-01", "2299159.500000000, A.D. 1582-Oct-04"
+    ).replace(
+        "2460676.541666667, A.D. 2025-Jan-01", "2299160.541666667, A.D. 1582-Oct-15"
     )
-
-    assert requested["TIME_TYPE"] == ["TDB"]
-    assert oem.segments[0].metadata["TIME_SYSTEM"] == "TDB"
-
-
-def test_horizons_tt_output(monkeypatch):
-    requested = {}
-
-    def urlopen(url, timeout):
-        requested.update(parse_qs(urlsplit(url).query))
-        return Response({"result": RESULT})
-
-    monkeypatch.setattr("oem.horizons.urlopen", urlopen)
-    oem = horizons_to_oem(
-        "499",
-        "399",
-        Time("2025-01-01", scale="tt"),
-        Time("2025-01-02", scale="tt"),
-        time_system="TT",
+    monkeypatch.setattr(
+        "oem.horizons.urlopen", lambda *args, **kwargs: Response({"result": result})
     )
+    start = Time("1582-10-14T00:00:00", scale="tt")
+    stop = Time("1582-10-15T01:00:00", scale="tt")
+    oem = horizons_to_oem("499", "399", start, stop, step_size="25h", time_system="TT")
+    first, last = oem.states
+    assert first.epoch == start
+    assert abs((last.epoch - stop).sec) < 1e-6
 
-    assert requested["TIME_TYPE"] == ["TT"]
-    assert oem.segments[0].metadata["TIME_SYSTEM"] == "TT"
+
+@pytest.mark.parametrize(
+    "old, new", [("2025-Jan-01", "invalid"), ("2460676.500000000", "inf")]
+)
+def test_horizons_rejects_malformed_epochs(monkeypatch, old, new):
+    monkeypatch.setattr(
+        "oem.horizons.urlopen",
+        lambda *args, **kwargs: Response({"result": RESULT.replace(old, new)}),
+    )
+    with pytest.raises(ValueError, match="malformed vector data"):
+        horizons_to_oem(
+            "499", "399", Time("2025-01-01"), Time("2025-01-02"), time_system="TT"
+        )
 
 
 def test_horizons_requires_time_instances():
