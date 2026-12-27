@@ -187,6 +187,9 @@ def format_epoch(epoch: Time) -> str:
     Returns:
         formatted_epoch (str): Epoch in YYYY-MM-DDTHH:MM:SS.ssssss format.
     """
+    if epoch.precision != 6:
+        epoch = epoch.replicate("iso")
+        epoch.precision = 6
     return epoch.strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
