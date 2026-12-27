@@ -82,14 +82,25 @@ class Interpolator(object):
     def _samples_required(cls, order: int) -> int:
         raise NotImplementedError
 
-    def __init__(self, states: Tuple[Sequence[Any], ...]) -> None:
+    def __init__(
+        self, states: Tuple[Sequence[Any], ...], times: Optional[np.ndarray] = None
+    ) -> None:
         self._reference_epoch = states[0][0]
-        self._setup(states)
+        if times is None:
+            times = self._elapsed_times(states)
+        # Sample times in seconds from any shared origin; evaluate relative
+        # to the first sample to keep the polynomial well conditioned.
+        self._time_origin = times[0]
+        self._setup(times - self._time_origin, states)
 
     def __call__(
         self, epoch: Time
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
-        t = (epoch - self.reference_epoch).sec
+        return self._evaluate((epoch - self.reference_epoch).sec)
+
+    def _evaluate(
+        self, t: float
+    ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
         raw_state = self._polynomial(t)
         position = raw_state[:3]
         velocity = raw_state[3:6]
@@ -103,7 +114,7 @@ class Interpolator(object):
         reference = self.reference_epoch
         return (Time(states[0]) - reference).sec
 
-    def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
+    def _setup(self, times: np.ndarray, states: Tuple[Sequence[Any], ...]) -> None:
         raise NotImplementedError
 
     @property
@@ -120,10 +131,9 @@ class LagrangeStateInterpolator(Interpolator):
         else:
             return int(count)
 
-    def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
-        t = self._elapsed_times(states)
+    def _setup(self, times: np.ndarray, states: Tuple[Sequence[Any], ...]) -> None:
         state_vectors = np.column_stack(states[1:])
-        self._polynomial = lagrange(t, state_vectors)
+        self._polynomial = lagrange(times, state_vectors)
 
 
 class HermiteStateInterpolator(Interpolator):
@@ -135,8 +145,7 @@ class HermiteStateInterpolator(Interpolator):
         else:
             return int(count)
 
-    def _setup(self, states: Tuple[Sequence[Any], ...]) -> None:
-        times = self._elapsed_times(states)
+    def _setup(self, times: np.ndarray, states: Tuple[Sequence[Any], ...]) -> None:
         state_vectors = np.column_stack(states[1:])
         self._has_accel = state_vectors.shape[1] == 9
         if self._has_accel:
@@ -147,10 +156,9 @@ class HermiteStateInterpolator(Interpolator):
             derivatives = state_vectors[:, 3:]
         self._interpolator = HermitePolynomial(times, values, derivatives)
 
-    def __call__(
-        self, epoch: Time
+    def _evaluate(
+        self, t: float
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
-        t = (epoch - self.reference_epoch).sec
         values, derivatives = self._interpolator(t)
         position = values[:3]
 
@@ -183,12 +191,15 @@ class EphemerisInterpolator(object):
     def __call__(
         self, epoch: Time
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
-        interpolator = self._get_best_interpolator(epoch)
-        return interpolator(epoch)
+        # Subtract Time objects once per sample; window offsets are precomputed.
+        elapsed_time = (epoch - self.reference_epoch).sec
+        interpolator = self._get_best_interpolator(epoch, elapsed_time)
+        return interpolator._evaluate(elapsed_time - interpolator._time_origin)
 
     def _populate_interpolator_nodes(self, epochs: Sequence[Time], order: int) -> None:
         samples = self._samples_required(order)
         elapsed_times = (Time(epochs) - self.reference_epoch).sec
+        self._elapsed_times = elapsed_times
         self._window_starts = elapsed_times[: len(epochs) - samples + 1]
         self._window_stops = elapsed_times[samples - 1 :]
         self._nodes = np.array(
@@ -198,8 +209,11 @@ class EphemerisInterpolator(object):
             ]
         )
 
-    def _get_best_interpolator(self, epoch: Time) -> Interpolator:
-        elapsed_time = (epoch - self.reference_epoch).sec
+    def _get_best_interpolator(
+        self, epoch: Time, elapsed_time: Optional[float] = None
+    ) -> Interpolator:
+        if elapsed_time is None:
+            elapsed_time = (epoch - self.reference_epoch).sec
         # Check Astropy's boundary round-off tolerance only for possible extrapolation.
         if (
             elapsed_time < self._window_starts[0]
@@ -238,8 +252,10 @@ class EphemerisInterpolator(object):
         cached = self._cached_interpolator
         if cached is None or best_idx != cached[0]:
             samples = self._samples_required(self.order)
+            window = slice(best_idx, best_idx + samples)
             interpolator = self.base_interpolator(
-                tuple(entry[best_idx : best_idx + samples] for entry in self._states)
+                tuple(entry[window] for entry in self._states),
+                self._elapsed_times[window],
             )
             self._cached_interpolator = (best_idx, interpolator)
             return interpolator
