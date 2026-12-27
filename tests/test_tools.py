@@ -34,6 +34,29 @@ def test_format_epoch():
     )
 
 
+@pytest.mark.parametrize("precision", (3, 6, 9))
+def test_format_epoch_always_uses_six_fractional_digits(precision):
+    epoch = Time("2000-01-01T12:00:00.1234567", scale="tt", precision=precision)
+
+    assert tools.format_epoch(epoch) == "2000-01-01T12:00:00.123457"
+    assert epoch.precision == precision
+
+
+@pytest.mark.parametrize("precision", (3, 6, 9))
+def test_format_epoch_array_always_uses_six_fractional_digits(precision):
+    epochs = Time(
+        ("2000-01-01T12:00:00.1234567", "2024-02-08T19:46:03.9999999"),
+        scale="tt",
+        precision=precision,
+    )
+
+    assert list(tools.format_epoch(epochs)) == [
+        "2000-01-01T12:00:00.123457",
+        "2024-02-08T19:46:04.000000",
+    ]
+    assert epochs.precision == precision
+
+
 def test_metadata_epoch_retains_nanosecond_precision():
     metadata = {
         "OBJECT_NAME": "OBJECT",
