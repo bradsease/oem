@@ -9,6 +9,7 @@ from typing import Dict, Tuple, cast
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+import numpy as np
 from astropy.time import Time
 
 from oem import CURRENT_VERSION, OrbitEphemerisMessage
@@ -26,7 +27,7 @@ _CALENDAR_EPOCH = re.compile(
     r"A\.D\.\s+(\d{4})-([A-Za-z]{3})-(\d{2})\s+(\d{2}:\d{2}:\d{2}(?:\.\d+)?)"
 )
 VectorData = Tuple[
-    Tuple[Time, ...],
+    Time,
     Tuple[float, ...],
     Tuple[float, ...],
     Tuple[float, ...],
@@ -84,19 +85,30 @@ def _center_name(result: str) -> str:
     )
 
 
-def _vector_epoch(julian_date: str, calendar_date: str, time_scale: str) -> Time:
-    jd = float(julian_date)
-    if time_scale != "utc" or jd < _UTC_LEAP_SECOND_ERA_JD:
-        return Time(jd, format="jd", scale=time_scale)
-
-    # Horizons JDUT does not use Astropy's leap-second-day fractional convention.
-    # Parse the calendar time directly so noon stays noon even on a 86401-second day.
+def _calendar_epoch(calendar_date: str) -> str:
     match = _CALENDAR_EPOCH.fullmatch(calendar_date.strip())
     if match is None:
-        raise ValueError("Invalid Horizons UTC calendar epoch.")
+        raise ValueError("Invalid Horizons calendar epoch.")
     year, month_name, day, clock = match.groups()
     month = _MONTHS.index(month_name.title()) + 1
-    return Time(f"{year}-{month:02d}-{day}T{clock}", format="isot", scale="utc")
+    return f"{year}-{month:02d}-{day}T{clock}"
+
+
+def _vector_epochs(
+    julian_dates: Tuple[float, ...], calendar_dates: Tuple[str, ...], time_scale: str
+) -> Time:
+    jd = np.asarray(julian_dates)
+    if not np.isfinite(jd).all():
+        raise ValueError("Invalid Horizons Julian date.")
+
+    # The JD field is rounded and uses a different convention on UTC leap-second days.
+    dates = [_calendar_epoch(date) for date in calendar_dates]
+    epochs = Time(dates, format="isot", scale=time_scale, precision=6)
+    if time_scale == "utc":
+        before_1972 = jd < _UTC_LEAP_SECOND_ERA_JD
+        if before_1972.any():
+            epochs[before_1972] = Time(jd[before_1972], format="jd", scale="utc")
+    return epochs
 
 
 def _parse_vectors(result: str, time_scale: str) -> VectorData:
@@ -106,23 +118,20 @@ def _parse_vectors(result: str, time_scale: str) -> VectorData:
         raise ValueError("Horizons response does not contain vector data.")
 
     rows = []
-    for row in csv.reader(io.StringIO(data), skipinitialspace=True):
-        if row:
-            try:
+    try:
+        for row in csv.reader(io.StringIO(data), skipinitialspace=True):
+            if row:
                 if len(row) < 8:
                     raise ValueError
-                rows.append(
-                    (
-                        _vector_epoch(row[0], row[1], time_scale),
-                        *map(float, row[2:8]),
-                    )
-                )
-            except (IndexError, ValueError):
-                raise ValueError("Horizons returned malformed vector data.")
+                rows.append((float(row[0]), row[1], *map(float, row[2:8])))
+        if rows:
+            julian_dates, calendar_dates, *vectors = zip(*rows)
+            epochs = _vector_epochs(julian_dates, calendar_dates, time_scale)
+            return cast(VectorData, (epochs, *vectors))
+    except (IndexError, ValueError):
+        raise ValueError("Horizons returned malformed vector data.")
 
-    if not rows:
-        raise ValueError("Horizons returned no vector data.")
-    return cast(VectorData, tuple(zip(*rows)))
+    raise ValueError("Horizons returned no vector data.")
 
 
 def _request_vectors(
@@ -156,7 +165,7 @@ def _request_vectors(
         "VEC_CORR": "NONE",
         "VEC_LABELS": "NO",
         "CSV_FORMAT": "YES",
-        "CAL_FORMAT": "JD",
+        "CAL_TYPE": "GREGORIAN",
     }
     url = f"{HORIZONS_URL}?{urlencode(parameters)}"
     with urlopen(url, timeout=timeout) as response:
