@@ -355,12 +355,17 @@ class OrbitEphemerisMessage(object):
         ):
             if key in metadata_fields and isinstance(metadata_fields[key], Time):
                 metadata_fields[key] = getattr(metadata_fields[key], time_system)
+        expected_frame_epoch = metadata_fields.get("REF_FRAME_EPOCH")
         metadata_fields = _format_fields(
             metadata_fields, components.MetaDataSection._field_spec
         )
         metadata = components.MetaDataSection(metadata_fields, version=version)
         if frame_epochs:
-            metadata_frame_epoch = metadata["REF_FRAME_EPOCH"]
+            metadata_frame_epoch = (
+                expected_frame_epoch
+                if isinstance(expected_frame_epoch, Time)
+                else metadata["REF_FRAME_EPOCH"]
+            )
             require(
                 all(
                     _frame_epochs_equal(epoch, metadata_frame_epoch)

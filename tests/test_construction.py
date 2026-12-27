@@ -98,6 +98,32 @@ def test_from_states_rejects_conflicting_frame_epochs(explicit):
         _from_states(states, **fields)
 
 
+@pytest.mark.parametrize(
+    ("frame_epoch", "time_system"),
+    [
+        (Time("2000-01-01T12:00:00", scale="tt"), "TDB"),
+        (Time("2000-01-01T12:00:00.1234567", scale="tt"), "TT"),
+        (Time("2000-01-01T12:00:00.1234567", scale="tt", precision=6), "TT"),
+    ],
+)
+@pytest.mark.parametrize("explicit", [False, True])
+def test_from_states_validates_unformatted_frame_epoch(
+    frame_epoch, time_system, explicit
+):
+    states = _states()
+    for state in states:
+        state.frame_epoch = frame_epoch
+    fields = {"time_system": time_system}
+    if explicit:
+        fields["ref_frame_epoch"] = getattr(frame_epoch, time_system.lower())
+
+    message = _from_states(states, **fields)
+
+    stored = message.segments[0].metadata["REF_FRAME_EPOCH"]
+    assert stored.scale == time_system.lower()
+    assert all(state.frame_epoch == stored for state in message.states)
+
+
 @pytest.mark.parametrize("file_format", ("kvn", "xml"))
 def test_from_states_round_trip_with_covariance(tmp_path, file_format):
     states = _states()

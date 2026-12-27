@@ -110,8 +110,12 @@ class EphemerisCompare(object):
                     origin_segment.metadata, target_segment.metadata
                 ):
                     continue
-                segments.append(target_segment - origin_segment)
-        self._segments = [entry for entry in segments if not entry.is_empty]
+                comparison = SegmentCompare._from_compatible(
+                    origin_segment, target_segment
+                )
+                if not comparison.is_empty:
+                    segments.append(comparison)
+        self._segments = segments
 
     def __call__(self, epoch: Time) -> "StateCompare":
         for segment in self:
@@ -180,17 +184,26 @@ class SegmentCompare(object):
             target (EphemerisSegment): Segment to compare against the
                 origin state.
         """
-        if _compatible_segment_frames(origin.metadata, target.metadata):
-            self._span: Optional[Tuple[Time, Time]] = epoch_span_overlap(
-                origin.span, target.span
-            )
-            self._origin = origin
-            self._target = target
-        else:
+        if not _compatible_segment_frames(origin.metadata, target.metadata):
             raise ValueError(
                 "Incompatible states: frame or central body mismatch, "
                 "or reference frame epoch mismatch."
             )
+        self._span: Optional[Tuple[Time, Time]] = epoch_span_overlap(
+            origin.span, target.span
+        )
+        self._origin = origin
+        self._target = target
+
+    @classmethod
+    def _from_compatible(
+        cls, origin: "EphemerisSegment", target: "EphemerisSegment"
+    ) -> "SegmentCompare":
+        comparison = cls.__new__(cls)
+        comparison._span = epoch_span_overlap(origin.span, target.span)
+        comparison._origin = origin
+        comparison._target = target
+        return comparison
 
     def __contains__(self, epoch: Time) -> bool:
         return self._span is not None and epoch_span_contains(self._span, epoch)

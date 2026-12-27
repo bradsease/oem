@@ -3,7 +3,7 @@ import pytest
 from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
-from oem.compare import StateCompare
+from oem.compare import StateCompare, _compatible_segment_frames
 from oem.components import State
 
 from .test_samples import SAMPLE_DIR
@@ -333,6 +333,25 @@ def test_multisegment_compare_skips_incompatible_frame_epochs(reverse):
     assert start + TimeDelta(250, format="sec") not in comparison
     for state in comparison.steps(50):
         np.testing.assert_allclose(state.position, [-1 if reverse else 1, 0, 0])
+
+
+def test_ephemeris_compare_checks_segment_compatibility_once(monkeypatch):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    origin = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    target = _linear_ephemeris(start, ((0, 100), (200, 300)), position_offset=(1, 0, 0))
+    calls = 0
+
+    def track_check(origin_metadata, target_metadata):
+        nonlocal calls
+        calls += 1
+        return _compatible_segment_frames(origin_metadata, target_metadata)
+
+    monkeypatch.setattr("oem.compare._compatible_segment_frames", track_check)
+
+    comparison = target - origin
+
+    assert len(comparison.segments) == 2
+    assert calls == len(origin.segments) * len(target.segments)
 
 
 @pytest.mark.parametrize(
