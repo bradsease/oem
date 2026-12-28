@@ -6,31 +6,7 @@ from astropy.time import Time
 from oem import CURRENT_VERSION
 from oem.base import Constraint, ConstraintSpecification
 from oem.compare import StateCompare
-from oem.tools import require
-
-COV_XML_ENTRY_MAP = {
-    "CX_X": (0, 0),
-    "CY_X": (1, 0),
-    "CZ_X": (2, 0),
-    "CX_DOT_X": (3, 0),
-    "CY_DOT_X": (4, 0),
-    "CZ_DOT_X": (5, 0),
-    "CY_Y": (1, 1),
-    "CZ_Y": (2, 1),
-    "CX_DOT_Y": (3, 1),
-    "CY_DOT_Y": (4, 1),
-    "CZ_DOT_Y": (5, 1),
-    "CZ_Z": (2, 2),
-    "CX_DOT_Z": (3, 2),
-    "CY_DOT_Z": (4, 2),
-    "CZ_DOT_Z": (5, 2),
-    "CX_DOT_X_DOT": (3, 3),
-    "CY_DOT_X_DOT": (4, 3),
-    "CZ_DOT_X_DOT": (5, 3),
-    "CY_DOT_Y_DOT": (4, 4),
-    "CZ_DOT_Y_DOT": (5, 4),
-    "CZ_DOT_Z_DOT": (5, 5),
-}
+from oem.tools import _frame_epochs_equal, require
 
 
 class ConstrainStateType(Constraint):
@@ -59,6 +35,8 @@ class State(object):
     Attributes:
         epoch (Time): Epoch date and time.
         frame (str): Reference frame.
+        frame_epoch (Time or None): Defining epoch of the reference frame.
+            None when the frame has no declared epoch.
         center (str): Central body.
         position (ndarray): 3-element array describing the position at epoch.
         velocity (ndarray): 3-element array describing the velocity at epoch.
@@ -79,10 +57,13 @@ class State(object):
         velocity: Sequence[float],
         acceleration: Optional[Sequence[float]] = None,
         version: str = CURRENT_VERSION,
+        *,
+        frame_epoch: Optional[Time] = None,
     ) -> None:
         self.version = version
         self.epoch = epoch
         self.frame = frame
+        self.frame_epoch = frame_epoch
         self.center = center
         self.position = np.array(position)
         self.velocity = np.array(velocity)
@@ -96,6 +77,7 @@ class State(object):
             self.version == other.version
             and self.epoch == other.epoch
             and self.frame == other.frame
+            and _frame_epochs_equal(self.frame_epoch, other.frame_epoch)
             and self.center == other.center
             and (self.position == other.position).all()
             and (self.velocity == other.velocity).all()
@@ -119,6 +101,9 @@ class State(object):
             state[3:6],
             acceleration=state[6:] if len(state) == 9 else None,
             version=version,
+            frame_epoch=(
+                metadata["REF_FRAME_EPOCH"] if "REF_FRAME_EPOCH" in metadata else None
+            ),
         )
 
     def copy(self) -> "State":
@@ -131,6 +116,9 @@ class State(object):
             self.velocity.copy(),
             self.acceleration.copy() if self.acceleration is not None else None,
             version=self.version,
+            frame_epoch=(
+                self.frame_epoch.copy() if self.frame_epoch is not None else None
+            ),
         )
 
     @property

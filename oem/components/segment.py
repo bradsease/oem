@@ -106,6 +106,11 @@ class EphemerisSegment(object):
             velocity,
             acceleration=acceleration,
             version=self.version,
+            frame_epoch=(
+                self.metadata["REF_FRAME_EPOCH"]
+                if "REF_FRAME_EPOCH" in self.metadata
+                else None
+            ),
         )
 
     def __contains__(self, epoch: Time) -> bool:
@@ -268,8 +273,8 @@ class EphemerisSegment(object):
                 is False.
 
         Returns:
-            EphemerisSegment: Resampled EphemerisSegment. Output is
-                an indepdent instance if in_place is True.
+            EphemerisSegment: Resampled EphemerisSegment. Returns the original
+                instance if in_place is True, or an independent copy otherwise.
         """
         interpolator = self._get_interpolator()
 

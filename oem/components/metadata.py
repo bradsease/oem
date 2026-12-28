@@ -139,6 +139,12 @@ class MetaDataSection(KeyValueSection):
             and all(self[key] == other[key] for key in self)
         )
 
+    def __setitem__(self, key: str, value: str) -> None:
+        if key not in self._field_spec:
+            raise ValueError(f"Invalid key: '{key}'")
+        fields = {**self._fields, key: value}
+        self._fields = MetaDataSection(fields, version=self.version)._fields
+
     def __repr__(self) -> str:
         start = str(self.useable_start_time)
         stop = str(self.useable_stop_time)

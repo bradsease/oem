@@ -9,9 +9,6 @@ from .test_samples import _get_test_files
 
 pytestmark = pytest.mark.filterwarnings("ignore:Unsupported TIME_SYSTEM 'abcd'")
 
-SAMPLE_FILE = _get_test_files(version="v2_0", validity="valid")[1]
-SAMPLE_FILE_ACCEL = _get_test_files(version="v2_0", validity="valid")[7]
-
 
 @pytest.mark.parametrize("filename", _get_test_files(version="v2_0", validity="valid"))
 def test_state(filename):
@@ -67,6 +64,24 @@ def test_state_equality_includes_frame_center_and_acceleration():
     )
 
 
+def test_state_frame_epoch_equality_and_copy():
+    epoch = Time("2025-01-01", scale="utc")
+    frame_epoch = Time("2000-01-01T12:00:00", scale="tt")
+    state = State(
+        epoch, "TOD", "EARTH", [7000, 0, 0], [0, 7.5, 0], frame_epoch=frame_epoch
+    )
+    copied = state.copy()
+    assert copied == state
+    assert copied.frame_epoch is not state.frame_epoch
+    copied.frame_epoch = frame_epoch.utc
+    assert copied == state
+    copied.frame_epoch = epoch
+    assert copied != state
+    copied.frame_epoch = None
+    assert copied != state
+    assert state != copied
+
+
 @pytest.mark.parametrize("filename", _get_test_files(version="v2_0", validity="valid"))
 def test_covariance(filename):
     oem = OrbitEphemerisMessage.open(filename)
@@ -74,6 +89,38 @@ def test_covariance(filename):
         covariance = oem.covariances[0]
         assert covariance == covariance.copy()
         str(covariance)
+
+
+@pytest.mark.parametrize("changed", (None, "matrix", "epoch", "frame", "version"))
+def test_covariance_equality_checks_each_field(changed):
+    fields = {
+        "epoch": Time("2026-01-01T00:00:00", scale="utc"),
+        "frame": "EME2000",
+        "matrix": np.eye(6),
+        "version": "2.0",
+    }
+    covariance = Covariance(**fields)
+    if changed is not None:
+        fields[changed] = {
+            "matrix": 2 * np.eye(6),
+            "epoch": Time("2026-01-01T00:00:01", scale="utc"),
+            "frame": "RTN",
+            "version": "3.0",
+        }[changed]
+    other = Covariance(**fields)
+
+    assert (covariance == other) == (changed is None)
+    assert (other == covariance) == (changed is None)
+    assert (covariance != other) == (changed is not None)
+    assert (other != covariance) == (changed is not None)
+
+
+@pytest.mark.parametrize("other", (None, object(), "covariance"))
+def test_covariance_is_not_equal_to_unrelated_type(other):
+    covariance = Covariance(Time("2026-01-01"), "EME2000", np.eye(6))
+
+    assert covariance != other
+    assert other != covariance
 
 
 @pytest.mark.parametrize("version", ["1.0", "2.0", "3.0"])

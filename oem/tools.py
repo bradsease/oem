@@ -31,6 +31,13 @@ class TimeSystemMetadata(Protocol):
     def __getitem__(self, key: str) -> str: ...
 
 
+def _frame_epochs_equal(origin: Optional[Time], target: Optional[Time]) -> bool:
+    if origin is None or target is None:
+        return origin is target
+    # Allow the roundoff from parsing equivalent instants in different scales.
+    return bool(origin.isclose(target))
+
+
 def parse_str(input_string: str, metadata: "KeyValueSection") -> str:
     """Parse string input.
 
@@ -187,6 +194,9 @@ def format_epoch(epoch: Time) -> str:
     Returns:
         formatted_epoch (str): Epoch in YYYY-MM-DDTHH:MM:SS.ssssss format.
     """
+    if epoch.precision != 6:
+        epoch = epoch.replicate("iso")
+        epoch.precision = 6
     return epoch.strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
@@ -312,7 +322,7 @@ def epoch_span_overlap(
     """
     max_start = max(span1[0], span2[0])
     min_end = min(span1[1], span2[1])
-    if max_start < min_end:
+    if max_start <= min_end:
         overlap_range = (max_start, min_end)
     else:
         overlap_range = None

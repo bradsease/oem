@@ -5,6 +5,17 @@ from oem import OrbitEphemerisMessage
 from oem.components import State
 
 
+@pytest.fixture(params=[False, True], ids=["no-frame-epoch", "frame-epoch"])
+def frame_epoch_comparison_oems(request, comparison_oems):
+    if not request.param:
+        return comparison_oems
+    messages = tuple(message.copy() for message in comparison_oems)
+    for message in messages:
+        for segment in message:
+            segment.metadata["REF_FRAME_EPOCH"] = "2000-01-01T12:00:00"
+    return messages
+
+
 @pytest.mark.parametrize("normal_acceleration", [None, 0.0, 1e-3])
 def test_velocity_ric(benchmark, normal_acceleration):
     """Measure RIC velocity with and without origin acceleration."""
@@ -19,9 +30,9 @@ def test_velocity_ric(benchmark, normal_acceleration):
     benchmark(lambda: comparison.velocity_ric)
 
 
-def test_construct_comparison(benchmark, comparison_oems):
+def test_construct_comparison(benchmark, frame_epoch_comparison_oems):
     """Measure compatible-segment matching and overlap construction."""
-    origin, target = comparison_oems
+    origin, target = frame_epoch_comparison_oems
     benchmark(lambda: target - origin)
 
 
@@ -57,9 +68,9 @@ def test_construct_multisegment_comparison(benchmark, segment_count):
     assert len(comparison.segments) == segment_count
 
 
-def test_sample_comparison(benchmark, comparison_oems):
+def test_sample_comparison(benchmark, frame_epoch_comparison_oems):
     """Measure comparison sampling plus RIC vector calculations."""
-    origin, target = comparison_oems
+    origin, target = frame_epoch_comparison_oems
     comparison = target - origin
 
     def sample_all():

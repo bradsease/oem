@@ -70,6 +70,29 @@ def test_format_epoch_bounds_across_leap_second(timestamp):
     assert (stop - start).sec == pytest.approx(1e-6, abs=1e-10)
 
 
+@pytest.mark.parametrize("precision", (3, 6, 9))
+def test_format_epoch_always_uses_six_fractional_digits(precision):
+    epoch = Time("2000-01-01T12:00:00.1234567", scale="tt", precision=precision)
+
+    assert tools.format_epoch(epoch) == "2000-01-01T12:00:00.123457"
+    assert epoch.precision == precision
+
+
+@pytest.mark.parametrize("precision", (3, 6, 9))
+def test_format_epoch_array_always_uses_six_fractional_digits(precision):
+    epochs = Time(
+        ("2000-01-01T12:00:00.1234567", "2024-02-08T19:46:03.9999999"),
+        scale="tt",
+        precision=precision,
+    )
+
+    assert list(tools.format_epoch(epochs)) == [
+        "2000-01-01T12:00:00.123457",
+        "2024-02-08T19:46:04.000000",
+    ]
+    assert epochs.precision == precision
+
+
 def test_metadata_epoch_retains_nanosecond_precision():
     metadata = {
         "OBJECT_NAME": "OBJECT",
@@ -307,3 +330,32 @@ def test_time_range_reversed_span_is_empty():
     stop = Time("2024-01-01T00:10:00", scale="utc")
 
     assert list(tools.time_range(start, stop, 30)) == []
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("scale", ("utc", "tai"))
+@pytest.mark.parametrize(
+    "first_bounds, second_bounds, expected_bounds",
+    (
+        ((0, 1), (1, 2), (1, 1)),
+        ((1, 1), (1, 1), (1, 1)),
+        ((0, 2), (1, 1), (1, 1)),
+        ((0, 2), (1, 3), (1, 2)),
+        ((0, 1), (2, 3), None),
+    ),
+)
+def test_epoch_span_overlap_is_inclusive(
+    first_bounds, second_bounds, expected_bounds, scale, reverse
+):
+    epochs = Time([f"2025-01-01T00:00:0{seconds}" for seconds in range(4)], scale="utc")
+    first = tuple(epochs[index] for index in first_bounds)
+    second = tuple(getattr(epochs[index], scale) for index in second_bounds)
+    if reverse:
+        first, second = second, first
+
+    overlap = tools.epoch_span_overlap(first, second)
+
+    if expected_bounds is None:
+        assert overlap is None
+    else:
+        assert overlap == tuple(epochs[index] for index in expected_bounds)

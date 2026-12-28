@@ -3,7 +3,7 @@ import pytest
 from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
-from oem.compare import StateCompare
+from oem.compare import StateCompare, _compatible_segment_frames
 from oem.components import State
 
 from .test_samples import SAMPLE_DIR
@@ -232,6 +232,128 @@ def _linear_ephemeris(
     return OrbitEphemerisMessage.from_segments(segments, originator="TEST")
 
 
+@pytest.mark.parametrize("file_format", [None, "kvn", "xml"])
+@pytest.mark.parametrize(
+    "origin_scale,target_scale,compatible",
+    [
+        (None, None, True),
+        ("tt", "tt", True),
+        ("tt", "utc", True),
+        ("tt", "tai", True),
+        ("tt", "different", False),
+        ("tt", "nearby", False),
+        ("tt", None, False),
+        (None, "tt", False),
+    ],
+)
+def test_compare_reference_frame_epochs(
+    tmp_path, file_format, origin_scale, target_scale, compatible
+):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    frame_epoch = Time("2000-01-01T12:00:00", scale="tt", precision=6)
+    messages = []
+    for index, scale in enumerate((origin_scale, target_scale)):
+        fields = {}
+        if scale is not None:
+            if scale == "different":
+                epoch = Time("2025-01-01T12:00:00", scale="tt", precision=6)
+            elif scale == "nearby":
+                epoch = frame_epoch + TimeDelta(1e-6, format="sec")
+            else:
+                epoch = getattr(frame_epoch, scale)
+            fields = {"time_system": epoch.scale.upper(), "ref_frame_epoch": epoch}
+        message = OrbitEphemerisMessage.from_states(
+            [
+                State(
+                    start + TimeDelta(seconds, format="sec"),
+                    "TOD",
+                    "EARTH",
+                    [7000, 7.5 * seconds, 0],
+                    [0, 7.5, 0],
+                )
+                for seconds in (0, 100)
+            ],
+            object_name="TEST",
+            object_id="2025-001A",
+            originator="TEST",
+            **fields,
+        )
+        if file_format:
+            path = tmp_path / f"{index}.{file_format}"
+            message.save_as(path, file_format=file_format)
+            message = OrbitEphemerisMessage.open(path)
+        messages.append(message)
+        expected_epoch = message.segments[0].metadata
+        for state in (
+            message(start),
+            message.states[0],
+            next(message.steps(50)),
+            next(message.segments[0].states),
+        ):
+            if scale is None:
+                assert state.frame_epoch is None
+            else:
+                assert state.frame_epoch.isclose(expected_epoch["REF_FRAME_EPOCH"])
+            assert state == state.copy()
+
+    for origin, target in (messages, messages[::-1]):
+        comparison = target - origin
+        if compatible:
+            assert (target(start) - origin(start)).range == pytest.approx(0, abs=1e-8)
+            assert not comparison.is_empty
+            segment_comparison = target.segments[0] - origin.segments[0]
+            assert not segment_comparison.is_empty
+            for sampled in (comparison, segment_comparison):
+                assert sampled(start).range == pytest.approx(0, abs=1e-8)
+                for state in sampled.steps(50):
+                    assert state.range == pytest.approx(0, abs=1e-8)
+        else:
+            assert comparison.is_empty
+            assert list(comparison.steps(50)) == []
+            with pytest.raises(ValueError, match="frame epoch mismatch"):
+                target.segments[0] - origin.segments[0]
+            with pytest.raises(ValueError, match="frame epoch mismatch"):
+                target(start) - origin(start)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_multisegment_compare_skips_incompatible_frame_epochs(reverse):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    spans = ((0, 100), (200, 300), (400, 500))
+    origin = _linear_ephemeris(start, spans)
+    target = _linear_ephemeris(start, spans, position_offset=(1, 0, 0))
+    origin.segments[1].metadata["REF_FRAME_EPOCH"] = "2000-01-01T12:00:00"
+    target.segments[1].metadata["REF_FRAME_EPOCH"] = "2025-01-01T12:00:00"
+
+    comparison = origin - target if reverse else target - origin
+
+    assert [segment.span for segment in comparison] == [
+        origin.segments[index].span for index in (0, 2)
+    ]
+    assert start + TimeDelta(250, format="sec") not in comparison
+    for state in comparison.steps(50):
+        np.testing.assert_allclose(state.position, [-1 if reverse else 1, 0, 0])
+
+
+def test_ephemeris_compare_checks_segment_compatibility_once(monkeypatch):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    origin = _linear_ephemeris(start, ((0, 100), (200, 300)))
+    target = _linear_ephemeris(start, ((0, 100), (200, 300)), position_offset=(1, 0, 0))
+    calls = 0
+
+    def track_check(origin_metadata, target_metadata):
+        nonlocal calls
+        calls += 1
+        return _compatible_segment_frames(origin_metadata, target_metadata)
+
+    monkeypatch.setattr("oem.compare._compatible_segment_frames", track_check)
+
+    comparison = target - origin
+
+    assert len(comparison.segments) == 2
+    assert calls == len(origin.segments) * len(target.segments)
+
+
 @pytest.mark.parametrize(
     ("frame", "center"),
     (("GCRF", "EARTH"), ("ICRF", "MARS"), ("GCRF", "MARS")),
@@ -389,7 +511,70 @@ def test_multisegment_compare_overlap_sampling_and_gaps(reverse):
                 segment(epoch)
 
 
-@pytest.mark.parametrize("target_span", ((100, 200), (200, 300)))
+@pytest.mark.parametrize("level", ("ephemeris", "segment"))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize(
+    "origin_bounds, target_bounds",
+    (
+        ((0, 60), (60, 120)),
+        ((60,), (60,)),
+        ((0, 120), (60,)),
+        ((0, 60), (60,)),
+        ((60, 120), (60,)),
+    ),
+    ids=(
+        "touching",
+        "singleton-self",
+        "singleton-interior",
+        "singleton-stop",
+        "singleton-start",
+    ),
+)
+def test_compare_keeps_single_epoch_overlap(
+    origin_bounds, target_bounds, reverse, level
+):
+    start = Time("2025-01-01T00:00:00", scale="utc")
+    boundary = Time("2025-01-01T00:01:00", scale="utc")
+    origin = _linear_ephemeris(start, (origin_bounds,))
+    target = (
+        origin
+        if origin_bounds == target_bounds
+        else _linear_ephemeris(start, (target_bounds,), (1, -2, 3))
+    )
+    if level == "segment":
+        origin, target = origin.segments[0], target.segments[0]
+    if reverse:
+        origin, target = target, origin
+
+    assert boundary in origin and boundary in target
+    expected = target(boundary) - origin(boundary)
+    comparison = target - origin
+
+    assert not comparison.is_empty
+    assert boundary in comparison
+    segment = comparison.segments[0] if level == "ephemeris" else comparison
+    if level == "ephemeris":
+        assert len(comparison.segments) == 1
+    assert segment.start_time == boundary
+    assert segment.stop_time == boundary
+    assert segment.span == (boundary, boundary)
+    np.testing.assert_array_equal(comparison(boundary).position, expected.position)
+    np.testing.assert_array_equal(comparison(boundary).velocity, expected.velocity)
+    assert comparison(boundary).range == expected.range
+
+    samples = list(comparison.steps(30))
+    assert len(samples) == 1
+    assert samples[0].epoch == boundary
+    np.testing.assert_array_equal(samples[0].position, expected.position)
+    np.testing.assert_array_equal(samples[0].velocity, expected.velocity)
+    for seconds in (-1, 1):
+        epoch = boundary + TimeDelta(seconds, format="sec")
+        assert epoch not in comparison
+        with pytest.raises(ValueError, match="not contained in"):
+            comparison(epoch)
+
+
+@pytest.mark.parametrize("target_span", ((101, 200), (200, 300)))
 def test_disjoint_compare_has_no_overlap(target_span):
     start = Time("2025-01-01T00:00:00", scale="utc")
     origin = _linear_ephemeris(start, ((0, 100),))
@@ -397,7 +582,6 @@ def test_disjoint_compare_has_no_overlap(target_span):
     compare = target - origin
     segment = target.segments[0] - origin.segments[0]
 
-    # Touching endpoints do not constitute an overlapping interval either.
     assert compare.is_empty
     assert compare.segments == []
     assert list(compare) == []
