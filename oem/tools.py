@@ -202,15 +202,15 @@ def format_epoch(epoch: Time) -> str:
 
 def _format_epoch_bounds(start: Time, stop: Time) -> Tuple[str, str]:
     """Format bounds outward so microsecond rounding cannot exclude states."""
-    start = Time(start, precision=6)
-    stop = Time(stop, precision=6)
     start_text = format_epoch(start)
     stop_text = format_epoch(stop)
-    microsecond = TimeDelta(1e-6, format="sec")
-    if _parse_time(start_text, start.scale) > start:
-        start_text = format_epoch(start - microsecond)
-    if _parse_time(stop_text, stop.scale) < stop:
-        stop_text = format_epoch(stop + microsecond)
+    rounded_start = _parse_time(start_text, start.scale)
+    rounded_stop = _parse_time(stop_text, stop.scale)
+    # Do not add a step at the end of a segment for numerical round-off.
+    if rounded_start > start and not rounded_start.isclose(start):
+        start_text = format_epoch(start - TimeDelta(1e-6, format="sec"))
+    if rounded_stop < stop and not rounded_stop.isclose(stop):
+        stop_text = format_epoch(stop + TimeDelta(1e-6, format="sec"))
     return start_text, stop_text
 
 
@@ -302,9 +302,22 @@ def epoch_span_contains(span: Tuple[Time, Time], epoch: Time) -> bool:
 
     Returns:
         contains (bool): True if input epoch is in the input span, inclusive of
-            the endpoint epochs.
+            the endpoint epochs within Astropy's default numerical tolerance
+            (about 40 picoseconds).
     """
-    return epoch >= span[0] and epoch <= span[1]
+    if epoch < span[0]:
+        boundary = span[0]
+    elif epoch > span[1]:
+        boundary = span[1]
+    else:
+        return True
+
+    # Skip the expensive time subtraction for segments more than a second away.
+    same_scale = getattr(boundary, epoch.scale)
+    days = (epoch.jd1 - same_scale.jd1) + (epoch.jd2 - same_scale.jd2)
+    if abs(days) > 1 / 86400:
+        return False
+    return bool(epoch.isclose(boundary))
 
 
 def epoch_span_overlap(

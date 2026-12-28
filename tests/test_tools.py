@@ -70,6 +70,21 @@ def test_format_epoch_bounds_across_leap_second(timestamp):
     assert (stop - start).sec == pytest.approx(1e-6, abs=1e-10)
 
 
+@pytest.mark.parametrize("index, direction", [(0, -1), (1, 1)])
+@pytest.mark.parametrize("scale", ["utc", "tai"])
+def test_epoch_span_contains_allows_only_boundary_roundoff(index, direction, scale):
+    span = (Time("2024-01-01"), Time("2024-01-02"))
+    boundary = getattr(span[index], scale)
+
+    assert tools.epoch_span_contains(
+        span, boundary + TimeDelta(direction * 1e-11, format="sec")
+    )
+    for seconds in (1e-9, 2):
+        assert not tools.epoch_span_contains(
+            span, boundary + TimeDelta(direction * seconds, format="sec")
+        )
+
+
 @pytest.mark.parametrize("precision", (3, 6, 9))
 def test_format_epoch_always_uses_six_fractional_digits(precision):
     epoch = Time("2000-01-01T12:00:00.1234567", scale="tt", precision=precision)

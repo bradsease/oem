@@ -63,8 +63,8 @@ def _build_segment(
     object_id: Optional[str] = None,
     element_epoch: Optional[Time] = None,
 ) -> EphemerisSegment:
-    start_epoch = Time(start_epoch.utc, precision=6)
-    stop_epoch = Time(stop_epoch.utc, precision=6)
+    start_epoch = start_epoch.utc
+    stop_epoch = stop_epoch.utc
     epoch_range = list(time_range(start_epoch, stop_epoch, step))
     position, velocity = _sample_tle_at_epoch_array(
         satrec, epoch_range, frame, element_epoch=element_epoch

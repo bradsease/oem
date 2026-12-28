@@ -125,8 +125,8 @@ $$EOE
 def test_horizons_fractional_bounds(
     monkeypatch, tmp_path, time_system, scale, file_format
 ):
-    result = RESULT.replace("00:00:00.0000", "00:00:00.123789").replace(
-        "01:00:00.0000", "01:00:00.987123"
+    result = RESULT.replace("00:00:00.0000", "00:00:00.123789987").replace(
+        "01:00:00.0000", "01:00:00.987123123"
     )
     monkeypatch.setattr(
         "oem.horizons.urlopen",

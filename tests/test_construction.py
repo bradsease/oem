@@ -67,6 +67,26 @@ def test_from_states_infers_segment_fields():
     assert metadata["INTERPOLATION_DEGREE"] == 1
 
 
+@pytest.mark.parametrize("with_covariance", [False, True])
+def test_from_states_inferred_bounds_include_boundary_states(with_covariance):
+    states = _states("2024-01-01T00:00:00.123789987")
+    states[-1].epoch = Time("2024-01-01", scale="utc", precision=6) + 300 * u.s
+    covariances = []
+    if with_covariance:
+        covariances.append(
+            Covariance(Time("2024-01-01T00:06:00.000000123"), "RTN", np.eye(6))
+        )
+
+    message = _from_states(states, covariances=covariances)
+
+    for state in states:
+        assert state.epoch in message
+        assert message(state.epoch).position == pytest.approx(state.position)
+    if with_covariance:
+        assert message.segments[0].metadata["STOP_TIME"] >= covariances[0].epoch
+        assert covariances[0].epoch not in message
+
+
 @pytest.mark.parametrize("known_index", [0, 1])
 @pytest.mark.parametrize("explicit", [False, True])
 def test_from_states_preserves_frame_epoch(known_index, explicit):
