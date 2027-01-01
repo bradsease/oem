@@ -14,6 +14,7 @@ from astropy.time import Time
 
 from oem import CURRENT_VERSION, OrbitEphemerisMessage
 from oem.components import EphemerisSegment, HeaderSection, MetaDataSection
+from oem.tools import _format_epoch_bounds
 
 HORIZONS_URL = "https://ssd.jpl.nasa.gov/api/horizons.api"
 TIME_SYSTEMS: Dict[str, Tuple[str, str, str]] = {
@@ -238,7 +239,7 @@ def horizons_to_oem(
     state_data = _parse_vectors(result, time_system_data[1])
     object_name, object_id = _body_details(result, "Target body name", str(target))
     center_name = _center_name(result)
-    start_time, stop_time = state_data[0][0], state_data[0][-1]
+    start_time, stop_time = _format_epoch_bounds(state_data[0][0], state_data[0][-1])
 
     metadata = MetaDataSection(
         {
@@ -247,8 +248,8 @@ def horizons_to_oem(
             "CENTER_NAME": center_name,
             "REF_FRAME": "ICRF",
             "TIME_SYSTEM": time_system_data[2],
-            "START_TIME": start_time.isot,
-            "STOP_TIME": stop_time.isot,
+            "START_TIME": start_time,
+            "STOP_TIME": stop_time,
         }
     )
     header = HeaderSection(

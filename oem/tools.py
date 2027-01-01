@@ -205,6 +205,20 @@ def format_epoch(epoch: Time) -> str:
     return epoch.strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
+def _format_epoch_bounds(start: Time, stop: Time) -> Tuple[str, str]:
+    """Format bounds outward so microsecond rounding cannot exclude states."""
+    start_text = format_epoch(start)
+    stop_text = format_epoch(stop)
+    rounded_start = _parse_time(start_text, start.scale)
+    rounded_stop = _parse_time(stop_text, stop.scale)
+    # Do not add a step at the end of a segment for numerical round-off.
+    if rounded_start > start and not rounded_start.isclose(start):
+        start_text = format_epoch(start - TimeDelta(1e-6, format="sec"))
+    if rounded_stop < stop and not rounded_stop.isclose(stop):
+        stop_text = format_epoch(stop + TimeDelta(1e-6, format="sec"))
+    return start_text, stop_text
+
+
 def require(boolean: bool, message: str) -> None:
     """Require a boolean condition.
 

@@ -11,6 +11,7 @@ from oem.compare import EphemerisCompare
 from oem.parsers import parse_kvn_oem, parse_xml_oem
 from oem.tools import (
     _find_segment,
+    _format_epoch_bounds,
     _frame_epochs_equal,
     _open,
     _require_increasing_epochs,
@@ -336,15 +337,15 @@ class OrbitEphemerisMessage(object):
                 ),
                 f"State {attribute} must match {key} for all states",
             )
-        metadata_fields.setdefault("START_TIME", format_epoch(start_time))
-        metadata_fields.setdefault("STOP_TIME", format_epoch(stop_time))
+        start_text, stop_text = _format_epoch_bounds(start_time, stop_time)
+        metadata_fields.setdefault("START_TIME", start_text)
+        metadata_fields.setdefault("STOP_TIME", stop_text)
         if start_time < state_epochs[0] or stop_time > state_epochs[-1]:
-            metadata_fields.setdefault(
-                "USEABLE_START_TIME", format_epoch(state_epochs[0])
+            usable_start, usable_stop = _format_epoch_bounds(
+                state_epochs[0], state_epochs[-1]
             )
-            metadata_fields.setdefault(
-                "USEABLE_STOP_TIME", format_epoch(state_epochs[-1])
-            )
+            metadata_fields.setdefault("USEABLE_START_TIME", usable_start)
+            metadata_fields.setdefault("USEABLE_STOP_TIME", usable_stop)
 
         for key in (
             "START_TIME",

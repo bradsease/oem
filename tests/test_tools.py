@@ -34,6 +34,57 @@ def test_format_epoch():
     )
 
 
+@pytest.mark.parametrize("scale", ("utc", "tt", "tdb"))
+@pytest.mark.parametrize(
+    "timestamp",
+    (
+        "2025-01-01T00:00:00.123789",
+        "2025-01-01T00:00:00.123789123",
+        "2025-01-01T00:00:00.123789987",
+        "2025-01-01T23:59:59.999999987",
+    ),
+)
+def test_format_epoch_bounds_contains_full_precision_epoch(scale, timestamp):
+    epoch = Time(timestamp, scale=scale)
+    start, stop = (
+        Time(text, scale=scale) for text in tools._format_epoch_bounds(epoch, epoch)
+    )
+
+    assert start <= epoch <= stop
+    assert (epoch - start).sec < 1.001e-6
+    assert (stop - epoch).sec < 1.001e-6
+    assert epoch.precision == 3
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    ("2016-12-31T23:59:59.999999987", "2016-12-31T23:59:60.999999987"),
+)
+def test_format_epoch_bounds_across_leap_second(timestamp):
+    epoch = Time(timestamp, scale="utc")
+    start, stop = (
+        Time(text, scale="utc") for text in tools._format_epoch_bounds(epoch, epoch)
+    )
+
+    assert start <= epoch <= stop
+    assert (stop - start).sec == pytest.approx(1e-6, abs=1e-10)
+
+
+@pytest.mark.parametrize("index, direction", [(0, -1), (1, 1)])
+@pytest.mark.parametrize("scale", ["utc", "tai"])
+def test_epoch_span_contains_allows_only_boundary_roundoff(index, direction, scale):
+    span = (Time("2024-01-01"), Time("2024-01-02"))
+    boundary = getattr(span[index], scale)
+
+    assert tools.epoch_span_contains(
+        span, boundary + TimeDelta(direction * 1e-11, format="sec")
+    )
+    for seconds in (1e-9, 2):
+        assert not tools.epoch_span_contains(
+            span, boundary + TimeDelta(direction * seconds, format="sec")
+        )
+
+
 @pytest.mark.parametrize("precision", (3, 6, 9))
 def test_format_epoch_always_uses_six_fractional_digits(precision):
     epoch = Time("2000-01-01T12:00:00.1234567", scale="tt", precision=precision)
