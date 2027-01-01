@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Iterator, List, Optional, Tuple, cast
 import numpy as np
 
 from oem.tools import (
+    _find_segment,
     _frame_epochs_equal,
     epoch_span_contains,
     epoch_span_overlap,
@@ -120,17 +121,16 @@ class EphemerisCompare(object):
         self._segments = segments
 
     def __call__(self, epoch: Time) -> "StateCompare":
-        for segment in self:
-            if epoch in segment:
-                return segment(epoch)
-        else:
+        segment = _find_segment(self._segments, epoch)
+        if segment is None:
             raise ValueError(f"Epoch {epoch} not contained in EphemerisCompare.")
+        return segment(epoch)
 
     def __iter__(self) -> Iterator["SegmentCompare"]:
         return iter(self._segments)
 
     def __contains__(self, epoch: Time) -> bool:
-        return any(epoch in segment for segment in self._segments)
+        return _find_segment(self._segments, epoch) is not None
 
     def __repr__(self) -> str:
         return f"EphemerisCompare(segments: {len(self.segments)})"

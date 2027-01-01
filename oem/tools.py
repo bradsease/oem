@@ -14,6 +14,7 @@ from typing import (
     TextIO,
     TYPE_CHECKING,
     Tuple,
+    TypeVar,
     Union,
     overload,
 )
@@ -23,6 +24,10 @@ from astropy.time import Time, TimeDelta
 
 if TYPE_CHECKING:
     from oem.base import KeyValueSection
+    from oem.components import EphemerisSegment
+    from oem.compare import SegmentCompare
+
+_SegmentType = TypeVar("_SegmentType", "EphemerisSegment", "SegmentCompare")
 
 
 class TimeSystemMetadata(Protocol):
@@ -296,28 +301,43 @@ def time_range(start_time: Time, stop_time: Time, step_sec: float) -> Iterator[T
 def epoch_span_contains(span: Tuple[Time, Time], epoch: Time) -> bool:
     """Determine if a given epoch falls within a given timespan.
 
+    Boundary comparisons allow Astropy's default numerical tolerance (about
+    40 picoseconds).
+
     Args:
         span (tuple of Time): Pair of Time objects in increasing order.
         epoch (Time): Epoch to compare with span.
 
     Returns:
         contains (bool): True if input epoch is in the input span, inclusive of
-            the endpoint epochs within Astropy's default numerical tolerance
-            (about 40 picoseconds).
+            the endpoint epochs.
     """
-    if epoch < span[0]:
-        boundary = span[0]
-    elif epoch > span[1]:
-        boundary = span[1]
-    else:
-        return True
+    return (epoch >= span[0] or epoch.isclose(span[0])) and (
+        epoch <= span[1] or epoch.isclose(span[1])
+    )
 
-    # Skip the expensive time subtraction for segments more than a second away.
-    same_scale = getattr(boundary, epoch.scale)
-    days = (epoch.jd1 - same_scale.jd1) + (epoch.jd2 - same_scale.jd2)
-    if abs(days) > 1 / 86400:
-        return False
-    return bool(epoch.isclose(boundary))
+
+def _find_segment(
+    segments: Sequence[_SegmentType], epoch: Time
+) -> Optional[_SegmentType]:
+    """Find the first containing segment in ordered, non-overlapping spans."""
+    low, high = 0, len(segments)
+    # Keep the common single-segment case to one membership check.
+    if high != 1:
+        while low < high:
+            middle = (low + high) // 2
+            span = segments[middle].span
+            assert span is not None
+            stop = span[1]
+            if epoch <= stop or epoch.isclose(stop):
+                high = middle
+            else:
+                low = middle + 1
+    if low < len(segments):
+        candidate = segments[low]
+        if epoch in candidate:
+            return candidate
+    return None
 
 
 def epoch_span_overlap(
