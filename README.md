@@ -87,6 +87,13 @@ The `oem.omm` module supports CCSDS Orbit Mean-Elements Message (OMM) versions
 library's compatible single-OMM XML representation are supported alongside the
 standard OMM 3.0 KVN and XML representations.
 
+To use `omm.to_oem()` in the example below, install the optional `tle` extra
+for SGP4 propagation.
+
+```bash
+pip install "oem[tle]"
+```
+
 ```python
 from astropy import units as u
 
