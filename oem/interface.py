@@ -10,6 +10,7 @@ from oem.base import Constraint, ConstraintSpecification, HeaderField
 from oem.compare import EphemerisCompare
 from oem.parsers import parse_kvn_oem, parse_xml_oem
 from oem.tools import (
+    _find_segment,
     _frame_epochs_equal,
     _open,
     _require_increasing_epochs,
@@ -215,17 +216,16 @@ class OrbitEphemerisMessage(object):
         self._constraint_spec.apply(self)
 
     def __call__(self, epoch: Time) -> "components.State":
-        for segment in self:
-            if epoch in segment:
-                return segment(epoch)
-        else:
+        segment = _find_segment(self._segments, epoch)
+        if segment is None:
             raise ValueError(f"Epoch {epoch} not contained in this ephemeris.")
+        return segment(epoch)
 
     def __iter__(self) -> Iterator["components.EphemerisSegment"]:
         return iter(self._segments)
 
     def __contains__(self, epoch: Time) -> bool:
-        return any(epoch in segment for segment in self._segments)
+        return _find_segment(self._segments, epoch) is not None
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, OrbitEphemerisMessage) and (
