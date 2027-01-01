@@ -1,6 +1,7 @@
-from astropy.time import TimeDelta
+from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
+from oem.components import State
 
 
 def test_initial_sample(benchmark, real_oem_path):
@@ -20,6 +21,30 @@ def test_cached_interpolation(benchmark, real_oem):
     real_oem(epoch)
 
     benchmark(real_oem, epoch)
+
+
+def test_cached_irregular_interpolation(benchmark):
+    """Measure repeated sampling in a cancellation-prone degree-five window."""
+    start = Time("2025-01-01T00:00:00", scale="utc", precision=6)
+    oem = OrbitEphemerisMessage.from_states(
+        [
+            State(
+                start + TimeDelta(seconds, format="sec"),
+                "EME2000",
+                "EARTH",
+                [7000, 7.5 * seconds, 0],
+                [0, 7.5, 0],
+            )
+            for seconds in (0, 3600, 3601, 3602, 3603, 3604)
+        ],
+        object_name="TEST",
+        object_id="2025-001A",
+        originator="TEST",
+    )
+    epoch = start + TimeDelta(900, format="sec")
+    oem(epoch)
+
+    benchmark(oem, epoch)
 
 
 def test_interpolation_across_windows(benchmark, real_oem):
