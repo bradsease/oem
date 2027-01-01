@@ -1,6 +1,8 @@
+import warnings
+
 import numpy as np
 import pytest
-from astropy.time import Time
+from astropy.time import Time, TimeDelta
 
 from oem import OrbitEphemerisMessage
 from oem.components import State
@@ -8,6 +10,49 @@ from oem.tle import tle_to_oem
 from oem.tools import format_epoch
 
 from .test_tle import SAMPLE_TLE
+
+
+@pytest.mark.parametrize("file_format", (None, "kvn", "xml"))
+def test_computed_boundaries_are_sampleable(tmp_path, file_format):
+    start = Time("2026-06-01T00:00:00", scale="utc")
+    stop = start + TimeDelta(300, format="sec")
+    states = [
+        State(start, "EME2000", "EARTH", [7000, 0, 0], [0, 7, 0]),
+        State(stop, "EME2000", "EARTH", [7000, 2100, 0], [0, 7, 0]),
+    ]
+    message = OrbitEphemerisMessage.from_states(
+        states,
+        object_name="TEST",
+        object_id="2026-001A",
+        originator="TEST",
+        interpolation="LINEAR",
+        interpolation_degree=1,
+    )
+    if file_format is not None:
+        path = tmp_path / f"computed.{file_format}"
+        message.save_as(path, file_format=file_format)
+        message = OrbitEphemerisMessage.open(path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        for target in (message, message.segments[0]):
+            for expected, direction in zip(states, (-1, 1)):
+                for epoch in (
+                    expected.epoch,
+                    expected.epoch + TimeDelta(direction * 2e-11, format="sec"),
+                ):
+                    assert epoch in target
+                    actual = target(epoch)
+                    assert actual.epoch == epoch
+                    np.testing.assert_allclose(
+                        actual.position, expected.position, rtol=0, atol=1e-9
+                    )
+                    np.testing.assert_allclose(actual.velocity, expected.velocity)
+
+                outside = expected.epoch + TimeDelta(direction * 1e-9, format="sec")
+                assert outside not in target
+                with pytest.raises(ValueError, match="not contained"):
+                    target(outside)
 
 
 @pytest.fixture(
